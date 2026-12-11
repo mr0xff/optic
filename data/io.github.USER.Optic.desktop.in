@@ -1,0 +1,12 @@
+[Desktop Entry]
+Name=Optic
+GenericName=Visualizador de imagens
+Comment=Ver imagens e copiar o texto que contêm
+Exec=optic %U
+Icon=@APP_ID@
+Terminal=false
+Type=Application
+Categories=Graphics;Viewer;GTK;GNOME;
+Keywords=imagem;foto;ocr;texto;image;photo;text;
+MimeType=image/jpeg;image/png;image/webp;image/gif;image/tiff;image/bmp;
+StartupNotify=true

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<schemalist gettext-domain="optic">
+  <schema id="io.github.USER.Optic" path="/io/github/USER/Optic/">
+    <!-- Motor e idiomas por omissão: decisões em aberto (ver CLAUDE.md) -->
+    <key name="ocr-engine" type="s">
+      <choices>
+        <choice value="tesseract" />
+        <choice value="rapidocr" />
+      </choices>
+      <default>'tesseract'</default>
+      <summary>Motor de OCR</summary>
+    </key>
+    <key name="ocr-languages" type="s">
+      <default>'por+eng'</default>
+      <summary>Idiomas do Tesseract</summary>
+      <description>Códigos de idioma do Tesseract separados por “+”.</description>
+    </key>
+  </schema>
+</schemalist>

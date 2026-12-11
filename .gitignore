@@ -1,0 +1,13 @@
+/build/
+/_build/
+/_install/
+/rust/target/
+__pycache__/
+*.pyc
+.venv/
+/debian/.debhelper/
+/debian/optic/
+/debian/files
+/debian/*.substvars
+/debian/*.log
+/debian/debhelper-build-stamp

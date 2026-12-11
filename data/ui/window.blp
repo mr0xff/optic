@@ -1,0 +1,75 @@
+using Gtk 4.0;
+using Adw 1;
+
+template $OpticWindow: Adw.ApplicationWindow {
+  default-width: 1000;
+  default-height: 700;
+  title: _("Optic");
+
+  content: Adw.ToolbarView {
+    [top]
+    Adw.HeaderBar header_bar {
+      [start]
+      Button {
+        icon-name: "go-previous-symbolic";
+        tooltip-text: _("Imagem anterior");
+        action-name: "win.previous";
+      }
+
+      [start]
+      Button {
+        icon-name: "go-next-symbolic";
+        tooltip-text: _("Imagem seguinte");
+        action-name: "win.next";
+      }
+
+      [end]
+      MenuButton {
+        icon-name: "open-menu-symbolic";
+        tooltip-text: _("Menu principal");
+        menu-model: primary_menu;
+        primary: true;
+      }
+
+      [end]
+      ToggleButton text_mode_button {
+        icon-name: "insert-text-symbolic";
+        tooltip-text: _("Modo texto (Ctrl+T)");
+        action-name: "win.text-mode";
+      }
+    }
+
+    content: Overlay {
+      child: $OpticCanvas canvas {
+        hexpand: true;
+        vexpand: true;
+      };
+
+      [overlay]
+      $OpticOcrOverlay ocr_overlay {
+        visible: false;
+      }
+    };
+  };
+}
+
+menu primary_menu {
+  section {
+    item {
+      label: _("Abrir…");
+      action: "win.open";
+    }
+  }
+
+  section {
+    item {
+      label: _("Atalhos de teclado");
+      action: "win.show-help-overlay";
+    }
+
+    item {
+      label: _("Sobre o Optic");
+      action: "app.about";
+    }
+  }
+}

@@ -1,0 +1,30 @@
+#!@PYTHON@
+# Script de arranque gerado pelo Meson.
+import time
+
+# Instante de arranque em µs, no mesmo relógio que GLib.get_monotonic_time()
+# (CLOCK_MONOTONIC), para medir o tempo até ao primeiro frame.
+T0_US = time.monotonic_ns() // 1000
+
+import os
+import signal
+import sys
+
+VERSION = '@VERSION@'
+APP_ID = '@APP_ID@'
+pkgdatadir = '@pkgdatadir@'
+localedir = '@localedir@'
+
+sys.path.insert(1, pkgdatadir)
+signal.signal(signal.SIGINT, signal.SIG_DFL)
+
+if __name__ == '__main__':
+    import gi
+    from gi.repository import Gio
+
+    # O recurso tem de estar registado antes de importar window.py (Gtk.Template).
+    resource = Gio.Resource.load(os.path.join(pkgdatadir, 'optic.gresource'))
+    resource._register()
+
+    from optic import main
+    sys.exit(main.main(APP_ID, VERSION, T0_US))
