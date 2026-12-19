@@ -5,6 +5,27 @@ permite selecionar e copiar o texto contido nelas, escrito em Rust (gtk4-rs). O 
 de desenvolvimento está em [CLAUDE.md](CLAUDE.md). O protótipo em Python (PyGObject) das Fases 1–3
 foi removido; está na tag `prototipo-python`.
 
+![O Optic a mostrar a foto de um menu de café](data/screenshots/visualizador.png)
+
+## O que faz
+
+**Abre fotos de imediato.** A imagem aparece antes de tudo o resto, com a orientação EXIF correta.
+Zoom com a roda, pinça ou teclado, arrasto quando a imagem é maior do que a janela, e as setas (ou
+deslizar com dois dedos) passam para a foto anterior ou seguinte da mesma pasta.
+
+**Seleciona e copia o texto das imagens.** `Ctrl+T` liga o modo texto: o OCR (Tesseract) corre em
+segundo plano e cada palavra fica selecionável como num documento. Arrasta-se por ordem de leitura,
+duplo clique escolhe uma palavra, triplo clique uma linha, e `Ctrl+C` copia com as quebras de linha
+e os parágrafos.
+
+![Modo texto: as palavras reconhecidas estão realçadas e a secção do pequeno-almoço está selecionada](data/screenshots/modo-texto.png)
+
+**Recorta, roda e endireita.** `Ctrl+E` abre o editor: rodar 90°, espelhar, endireitar até ±45°,
+recortar à mão ou numa proporção fixa, anular e refazer. O original só muda quando o utilizador o
+pede; por omissão o Optic grava uma cópia ao lado (`nome (editada).jpg`) com os metadados preservados.
+
+![Editor: a foto de um pôr do sol endireitada 4° e recortada em 16:9](data/screenshots/editor.png)
+
 ## Compilar e executar (Debian 13)
 
 Instalar as dependências listadas em CLAUDE.md → *Ambiente de desenvolvimento no Debian*, e depois:
@@ -20,7 +41,8 @@ Os resultados do OCR ficam em cache em `~/.cache/optic/ocr/` (chave: caminho, mt
 
 Para verificar a interface sem rato nem ecrã à frente, `rust/examples/harness.rs` arranca a janela dentro
 do processo e executa ações (capturas, zoom, seleção, área de transferência e, na v2, edições como
-`edit:cw;edit:s12;edit:whole`); ver o comentário no topo.
+`edit:cw;edit:s12;edit:whole`); ver o comentário no topo. `build-aux/capturas.sh` usa-o para
+regenerar as capturas de `data/screenshots/` a partir de imagens de demonstração geradas.
 
 ## Pacote Debian
 
