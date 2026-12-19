@@ -77,8 +77,18 @@ ShortcutsWindow help_overlay {
       }
 
       ShortcutsShortcut {
-        title: C_("shortcut window", "Copiar texto");
+        title: C_("shortcut window", "Copiar texto selecionado");
         accelerator: "<Primary>c";
+      }
+
+      ShortcutsShortcut {
+        title: C_("shortcut window", "Copiar todo o texto");
+        accelerator: "<Primary><Shift>c";
+      }
+
+      ShortcutsShortcut {
+        title: C_("shortcut window", "Limpar a seleção");
+        accelerator: "Escape";
       }
     }
 

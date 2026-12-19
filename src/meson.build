@@ -24,6 +24,7 @@ install_data(
   'loader.py',
   'exif.py',
   'folder.py',
+  'selection.py',
   'ocr_overlay.py',
   install_dir: moduledir,
 )

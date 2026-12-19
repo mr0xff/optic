@@ -6,6 +6,7 @@ orientação é aplicada só no desenho, em `do_snapshot()`.
 """
 
 import math
+from collections.abc import Callable
 
 from gi.repository import Gdk, GObject, Graphene, Gsk, Gtk
 
@@ -61,6 +62,10 @@ class OpticCanvas(Gtk.Widget):
         self._pinch_anchor = (0.0, 0.0)
         self._swipe_dx = 0.0
         self._swipe_done = False
+        # Fase 3: o overlay diz se um ponto está sobre texto; aí o arrasto e o
+        # duplo clique selecionam texto em vez de mover/ampliar a imagem.
+        self._text_hit_test: Callable[[float, float], bool] | None = None
+        self._cursor_override: str | None = None
         self._setup_controllers()
 
     # --- textura -----------------------------------------------------------
@@ -196,7 +201,22 @@ class OpticCanvas(Gtk.Widget):
         self.emit('transform-changed')
 
     def _update_cursor(self) -> None:
-        self.set_cursor_from_name('grab' if self._can_pan() else None)
+        if self._cursor_override is not None:
+            self.set_cursor_from_name(self._cursor_override)
+        else:
+            self.set_cursor_from_name('grab' if self._can_pan() else None)
+
+    def set_cursor_override(self, name: str | None) -> None:
+        """Cursor imposto por outra camada (ex.: 'text' sobre palavras); None repõe."""
+        if name != self._cursor_override:
+            self._cursor_override = name
+            self._update_cursor()
+
+    def set_text_hit_test(self, func: Callable[[float, float], bool] | None) -> None:
+        self._text_hit_test = func
+
+    def _on_text(self, x: float, y: float) -> bool:
+        return self._text_hit_test is not None and self._text_hit_test(x, y)
 
     # --- controladores de entrada ------------------------------------------
 
@@ -296,8 +316,8 @@ class OpticCanvas(Gtk.Widget):
         self._clamp()
         self._changed()
 
-    def _on_drag_begin(self, gesture, _x, _y):
-        if not self._can_pan():
+    def _on_drag_begin(self, gesture, x, y):
+        if not self._can_pan() or self._on_text(x, y):
             gesture.set_state(Gtk.EventSequenceState.DENIED)
             return
         self._drag_start = (self._offset_x, self._offset_y)
@@ -323,7 +343,7 @@ class OpticCanvas(Gtk.Widget):
             self.emit('navigate', -1)
         elif button == 9:  # botão "seguinte" do rato
             self.emit('navigate', 1)
-        elif button == Gdk.BUTTON_PRIMARY and n_press == 2:
+        elif button == Gdk.BUTTON_PRIMARY and n_press == 2 and not self._on_text(x, y):
             if self._fit:
                 self.zoom_original((x, y))
             else:
@@ -332,11 +352,25 @@ class OpticCanvas(Gtk.Widget):
     # --- Gtk.Widget --------------------------------------------------------
 
     def do_size_allocate(self, width: int, height: int, baseline: int) -> None:
+        # Popovers ancorados ao canvas (menu de contexto) têm de ser apresentados aqui.
+        child = self.get_first_child()
+        while child is not None:
+            if isinstance(child, Gtk.Popover):
+                child.present()
+            child = child.get_next_sibling()
         if self._fit:
             self._apply_fit(width, height)
         else:
             self._clamp()
         self.emit('transform-changed')
+
+    def do_dispose(self) -> None:
+        child = self.get_first_child()
+        while child is not None:
+            nxt = child.get_next_sibling()
+            child.unparent()
+            child = nxt
+        super().do_dispose()
 
     def do_snapshot(self, snapshot: Gtk.Snapshot) -> None:
         if self._texture is None:

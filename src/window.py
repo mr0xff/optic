@@ -49,6 +49,7 @@ class OpticWindow(Adw.ApplicationWindow):
         self._loader = ImageLoader()
 
         self.ocr_overlay.attach(self.canvas)
+        self.ocr_overlay.connect('selection-changed', lambda *_: self._update_text_actions())
         self.canvas.connect('transform-changed', self._on_transform_changed)
         self.canvas.connect('navigate', lambda _c, delta: self._step(delta))
 
@@ -70,6 +71,15 @@ class OpticWindow(Adw.ApplicationWindow):
         text_mode.connect('change-state', self._on_text_mode)
         self.add_action(text_mode)
         self.get_application().set_accels_for_action('win.text-mode', ['<primary>t'])
+
+        # Fase 3: seleção e cópia do texto reconhecido.
+        self._add_action('copy', lambda *_: self._copy(self.ocr_overlay.selected_text()),
+                         ['<primary>c', '<primary>Insert'])
+        self._add_action('copy-all', lambda *_: self._copy(self.ocr_overlay.all_text()),
+                         ['<primary><shift>c'])
+        self._add_action('select-all', lambda *_: self.ocr_overlay.select_all(), ['<primary>a'])
+        self._add_action('clear-selection', lambda *_: self.ocr_overlay.clear_selection(), ['Escape'])
+        self._update_text_actions()
 
         drop = Gtk.DropTarget.new(Gdk.FileList, Gdk.DragAction.COPY)
         drop.connect('drop', self._on_drop)
@@ -298,6 +308,7 @@ class OpticWindow(Adw.ApplicationWindow):
         action.set_state(value)
         enabled = value.get_boolean()
         self.ocr_overlay.set_visible(enabled)
+        self._update_text_actions()
         if enabled:
             self._request_ocr()
         else:
@@ -328,6 +339,23 @@ class OpticWindow(Adw.ApplicationWindow):
             self._toast(f'Não foi possível reconhecer o texto: {result.error}')
         elif not result.boxes:
             self._toast('Não foi encontrado texto nesta imagem')
+
+    # --- seleção e cópia (Fase 3) ---------------------------------------------
+
+    def _update_text_actions(self) -> None:
+        active = self.ocr_overlay.active
+        selected = active and self.ocr_overlay.has_selection()
+        self.lookup_action('copy').set_enabled(selected)
+        self.lookup_action('copy-all').set_enabled(active)
+        self.lookup_action('select-all').set_enabled(active)
+        self.lookup_action('clear-selection').set_enabled(selected)
+
+    def _copy(self, text: str) -> None:
+        if not text:
+            return
+        self.get_clipboard().set(text)
+        words = len(text.split())
+        self._toast('Copiada 1 palavra' if words == 1 else f'Copiadas {words} palavras')
 
     def _set_ocr_busy(self, busy: bool) -> None:
         self.ocr_status.set_visible(busy and self._text_mode_enabled())
