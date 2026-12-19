@@ -166,9 +166,9 @@ Cada fase só fecha quando todos os critérios de conclusão passam; a seguinte 
    - [x] Texto copiado mantém quebras de linha e parágrafos
    - [x] Menu de contexto: Copiar, Copiar tudo, Selecionar tudo
 4. **Fase 4 — Migração para Rust.** Projeto Cargo com `gtk4` e `libadwaita` a usar os mesmos `.ui`, portado módulo a módulo: `ocr` → `canvas` → `ocr_overlay` → `window`.
-   - [ ] Os mesmos testes de fixtures passam no motor Rust
+   - [x] Os mesmos testes de fixtures passam no motor Rust
    - [ ] Paridade funcional com a versão Python (lista de verificação das Fases 1–3)
-   - [ ] Primeiro frame ≤ 150 ms medido em hardware de referência
+   - [ ] Primeiro frame ≤ 150 ms medido em hardware de referência (i5-6500/HD 530: ~230 ms; uma janela Adwaita vazia já demora ~195 ms, ver README)
 5. **Fase 5 — Empacotamento Debian.** Pacote `.deb` instalável e Optic disponível como app predefinida para imagens.
    - [ ] `dpkg-buildpackage` gera o pacote sem avisos do `lintian` de severidade erro
    - [ ] `.desktop` declara `image/jpeg`, `image/png`, `image/webp`, `image/gif`, `image/tiff`, `image/bmp`
@@ -195,6 +195,7 @@ O maior risco técnico é a orientação EXIF: se a imagem mostrada e a imagem e
 - [ ] Idiomas por omissão do Tesseract (`por+eng`?)
 - [ ] Licença do projeto (GPL-3.0-or-later é o habitual em apps GNOME)
 - [ ] Suportar formatos extra (HEIC, AVIF, RAW) na v1 ou depois
+- [ ] Hardware de referência e metas Rust de arranque/memória: no i5-6500/HD 530 o mínimo de uma janela Adwaita vazia (~195 ms, ~123 MB RSS) já excede 150 ms / 120 MB
 
 ## Ambiente de desenvolvimento no Debian
 

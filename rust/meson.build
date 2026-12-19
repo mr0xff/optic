@@ -30,3 +30,13 @@ custom_target(
     'cp', meson.current_build_dir() / 'target' / rust_target / meson.project_name(), '@OUTPUT@',
   ],
 )
+
+# Testes unitários e as fixtures partilhadas (tests/fixtures) contra o motor Rust.
+test(
+  'cargo-test',
+  cargo,
+  args: ['test', cargo_options],
+  env: cargo_env,
+  timeout: 600,
+  is_parallel: false,
+)

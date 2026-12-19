@@ -1,1 +1,589 @@
-//! Porta de src/window.py.
+//! Porta de src/window.py: janela principal, navegação na pasta, OCR e atalhos.
+//! Usa o mesmo template (data/ui/window.blp → window.ui) da versão Python.
+
+use std::cell::{Cell, RefCell};
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use adw::prelude::*;
+use adw::subclass::prelude::*;
+use gtk::{gdk, gio, glib};
+
+use crate::canvas::OpticCanvas;
+use crate::folder::{list_images, sort_natural, IMAGE_SUFFIXES};
+use crate::loader::{ImageLoader, LoadResult};
+use crate::ocr::service::OcrService;
+use crate::ocr::OcrResult;
+use crate::ocr_overlay::OcrOverlay;
+use crate::timing_enabled;
+
+const SPINNER_DELAY: Duration = Duration::from_millis(300);
+const LOADER_CACHE_SIZE: usize = 2;
+
+mod imp {
+    use super::*;
+
+    #[derive(Default, gtk::CompositeTemplate)]
+    #[template(resource = "/io/github/USER/Optic/ui/window.ui")]
+    pub struct OpticWindow {
+        #[template_child]
+        pub window_title: TemplateChild<adw::WindowTitle>,
+        #[template_child]
+        pub zoom_button: TemplateChild<gtk::Button>,
+        #[template_child]
+        pub toast_overlay: TemplateChild<adw::ToastOverlay>,
+        #[template_child]
+        pub stack: TemplateChild<gtk::Stack>,
+        #[template_child]
+        pub canvas: TemplateChild<OpticCanvas>,
+        #[template_child]
+        pub ocr_overlay: TemplateChild<OcrOverlay>,
+        #[template_child]
+        pub spinner: TemplateChild<gtk::Widget>,
+        #[template_child]
+        pub ocr_status: TemplateChild<gtk::Box>,
+        #[template_child]
+        pub error_page: TemplateChild<adw::StatusPage>,
+
+        pub t0_us: Cell<i64>,
+        pub first_frame_logged: Cell<bool>,
+        pub nav_start_us: Cell<i64>,
+        pub image_id: Cell<u64>,
+        pub current: RefCell<Option<PathBuf>>,
+        pub folder: RefCell<Vec<PathBuf>>,
+        pub index: Cell<isize>,
+        pub direction: Cell<isize>,
+        pub spinner_source: RefCell<Option<glib::SourceId>>,
+        pub loader: RefCell<Option<ImageLoader>>,
+        pub ocr_options: RefCell<(String, String)>,
+        pub ocr: RefCell<Option<OcrService>>,
+        /// Imagem cujas caixas estão no overlay.
+        pub ocr_image_id: Cell<u64>,
+        /// Imagem cuja textura está no canvas.
+        pub shown_image_id: Cell<u64>,
+    }
+
+    #[glib::object_subclass]
+    impl ObjectSubclass for OpticWindow {
+        const NAME: &'static str = "OpticWindow";
+        type Type = super::OpticWindow;
+        type ParentType = adw::ApplicationWindow;
+
+        fn class_init(klass: &mut Self::Class) {
+            OpticCanvas::ensure_type();
+            OcrOverlay::ensure_type();
+            klass.bind_template();
+        }
+
+        fn instance_init(obj: &glib::subclass::InitializingObject<Self>) {
+            obj.init_template();
+        }
+    }
+
+    impl ObjectImpl for OpticWindow {}
+    impl WidgetImpl for OpticWindow {}
+    impl WindowImpl for OpticWindow {}
+    impl ApplicationWindowImpl for OpticWindow {}
+    impl AdwApplicationWindowImpl for OpticWindow {}
+}
+
+glib::wrapper! {
+    pub struct OpticWindow(ObjectSubclass<imp::OpticWindow>)
+        @extends adw::ApplicationWindow, gtk::ApplicationWindow, gtk::Window, gtk::Widget,
+        @implements gio::ActionGroup, gio::ActionMap, gtk::Accessible, gtk::Buildable,
+                    gtk::ConstraintTarget, gtk::Native, gtk::Root, gtk::ShortcutManager;
+}
+
+fn set_accels(app: &adw::Application, action: &str, accels: &[&str]) {
+    app.set_accels_for_action(action, accels);
+}
+
+impl OpticWindow {
+    pub fn new(app: &adw::Application, t0_us: i64, ocr_engine: &str, ocr_languages: &str) -> Self {
+        let win: Self = glib::Object::builder().property("application", app).build();
+        let imp = win.imp();
+        imp.t0_us.set(t0_us);
+        imp.index.set(-1);
+        imp.direction.set(1);
+        imp.ocr_options.replace((ocr_engine.to_string(), ocr_languages.to_string()));
+        win.setup(app);
+        win
+    }
+
+    fn setup(&self, app: &adw::Application) {
+        let imp = self.imp();
+        imp.ocr_overlay.attach(&imp.canvas);
+        imp.ocr_overlay.connect_selection_changed(glib::clone!(#[weak(rename_to = win)] self, move |_| {
+            win.update_text_actions();
+        }));
+        imp.canvas.connect_transform_changed(glib::clone!(#[weak(rename_to = win)] self, move |_| {
+            win.update_zoom_label();
+        }));
+        imp.canvas.connect_navigate(glib::clone!(#[weak(rename_to = win)] self, move |_, delta| {
+            win.step(delta as isize);
+        }));
+
+        // Carregador: os resultados entram com prioridade HIGH_IDLE (100), antes do
+        // redesenho (120), para a textura aparecer já no próximo frame.
+        let (loader, receiver) = ImageLoader::new(LOADER_CACHE_SIZE);
+        imp.loader.replace(Some(loader));
+        let weak = self.downgrade();
+        glib::MainContext::default().spawn_local_with_priority(glib::Priority::HIGH_IDLE, async move {
+            while let Ok(result) = receiver.recv().await {
+                let Some(win) = weak.upgrade() else { break };
+                win.on_loaded(result);
+            }
+        });
+
+        self.setup_actions(app);
+        self.connect_map(|_| crate::mark("janela mapeada"));
+
+        let drop = gtk::DropTarget::new(gdk::FileList::static_type(), gdk::DragAction::COPY);
+        drop.connect_drop(glib::clone!(
+            #[weak(rename_to = win)] self,
+            #[upgrade_or] false,
+            move |_, value, _, _| {
+                let Ok(list) = value.get::<gdk::FileList>() else { return false };
+                match list.files().first() {
+                    Some(file) => {
+                        win.open_file(file);
+                        true
+                    }
+                    None => false,
+                }
+            }
+        ));
+        self.add_controller(drop);
+
+        self.update_navigation();
+        self.update_zoom_label();
+        self.update_text_actions();
+    }
+
+    fn setup_actions(&self, app: &adw::Application) {
+        let canvas = self.imp().canvas.get();
+        let simple = |name: &'static str, f: Box<dyn Fn(&Self)>| {
+            gio::ActionEntry::builder(name).activate(move |win: &Self, _, _| f(win)).build()
+        };
+        let c1 = canvas.clone();
+        let c2 = canvas.clone();
+        let c3 = canvas.clone();
+        let c4 = canvas.clone();
+        self.add_action_entries([
+            simple("open", Box::new(|w| w.on_open())),
+            simple("close", Box::new(|w| w.close())),
+            simple("previous", Box::new(|w| w.step(-1))),
+            simple("next", Box::new(|w| w.step(1))),
+            simple("first", Box::new(|w| w.go_to(0))),
+            simple("last", Box::new(|w| w.go_to(w.imp().folder.borrow().len() as isize - 1))),
+            simple("zoom-in", Box::new(move |_| c1.zoom_in())),
+            simple("zoom-out", Box::new(move |_| c2.zoom_out())),
+            simple("zoom-reset", Box::new(move |_| c3.reset_zoom())),
+            simple("zoom-original", Box::new(move |_| c4.zoom_original(None))),
+            simple("zoom-toggle", Box::new(|w| {
+                let canvas = &w.imp().canvas;
+                if canvas.is_fit() { canvas.zoom_original(None) } else { canvas.reset_zoom() }
+            })),
+            simple("copy", Box::new(|w| w.copy(w.imp().ocr_overlay.selected_text()))),
+            simple("copy-all", Box::new(|w| w.copy(w.imp().ocr_overlay.all_text()))),
+            simple("select-all", Box::new(|w| w.imp().ocr_overlay.select_all())),
+            simple("clear-selection", Box::new(|w| w.imp().ocr_overlay.clear_selection())),
+            gio::ActionEntry::builder("text-mode")
+                .state(false.to_variant())
+                .change_state(|win: &Self, action, value| {
+                    if let Some(value) = value {
+                        action.set_state(value);
+                        win.on_text_mode(value.get::<bool>().unwrap_or(false));
+                    }
+                })
+                .build(),
+        ]);
+
+        set_accels(app, "win.open", &["<primary>o"]);
+        set_accels(app, "win.close", &["<primary>w"]);
+        set_accels(app, "win.previous", &["Left", "Page_Up"]);
+        set_accels(app, "win.next", &["Right", "Page_Down"]);
+        set_accels(app, "win.first", &["Home"]);
+        set_accels(app, "win.last", &["End"]);
+        set_accels(app, "win.zoom-in", &["plus", "equal", "KP_Add", "<primary>plus", "<primary>equal"]);
+        set_accels(app, "win.zoom-out", &["minus", "KP_Subtract", "<primary>minus"]);
+        set_accels(app, "win.zoom-reset", &["0", "KP_0", "<primary>0"]);
+        set_accels(app, "win.zoom-original", &["1", "KP_1"]);
+        set_accels(app, "win.text-mode", &["<primary>t"]);
+        set_accels(app, "win.copy", &["<primary>c", "<primary>Insert"]);
+        set_accels(app, "win.copy-all", &["<primary><shift>c"]);
+        set_accels(app, "win.select-all", &["<primary>a"]);
+        set_accels(app, "win.clear-selection", &["Escape"]);
+    }
+
+    fn action(&self, name: &str) -> gio::SimpleAction {
+        self.lookup_action(name).and_downcast::<gio::SimpleAction>().expect("ação em falta")
+    }
+
+    // --- abrir e navegar ---------------------------------------------------
+
+    pub fn open_file(&self, file: &gio::File) {
+        let Some(path) = file.path() else {
+            self.toast("Só são suportados ficheiros locais");
+            return;
+        };
+        let imp = self.imp();
+        imp.folder.replace(vec![path.clone()]);
+        imp.index.set(0);
+        self.load(&path);
+        // A pasta é lida depois de pedir a imagem, numa thread: numa pasta com
+        // milhares de ficheiros isto não pode atrasar o primeiro frame.
+        let weak = self.downgrade();
+        glib::spawn_future_local(async move {
+            let scan_path = path.clone();
+            let entries = gio::spawn_blocking(move || {
+                let mut entries = scan_path.parent().map(|p| list_images(p).unwrap_or_default()).unwrap_or_default();
+                if !entries.contains(&scan_path) {
+                    entries.push(scan_path);
+                    sort_natural(&mut entries);
+                }
+                entries
+            })
+            .await
+            .unwrap_or_default();
+            if let Some(win) = weak.upgrade() {
+                win.on_folder_scanned(&path, entries);
+            }
+        });
+    }
+
+    fn on_folder_scanned(&self, path: &Path, entries: Vec<PathBuf>) {
+        let imp = self.imp();
+        let current = imp.current.borrow().clone();
+        let Some(current) = current else { return };
+        if current.parent() != path.parent() {
+            return; // entretanto abriu-se outra pasta
+        }
+        let index = entries.iter().position(|p| *p == current).unwrap_or(0);
+        imp.folder.replace(entries);
+        imp.index.set(index as isize);
+        self.update_navigation();
+        self.preload_neighbour();
+    }
+
+    fn step(&self, delta: isize) {
+        self.go_to(self.imp().index.get() + delta);
+    }
+
+    fn go_to(&self, index: isize) {
+        let imp = self.imp();
+        let len = imp.folder.borrow().len() as isize;
+        if len == 0 || index < 0 || index >= len || index == imp.index.get() {
+            return;
+        }
+        imp.direction.set(if index > imp.index.get() { 1 } else { -1 });
+        imp.index.set(index);
+        imp.nav_start_us.set(glib::monotonic_time());
+        let path = imp.folder.borrow()[index as usize].clone();
+        self.load(&path);
+    }
+
+    fn load(&self, path: &Path) {
+        let imp = self.imp();
+        imp.image_id.set(imp.image_id.get() + 1);
+        imp.current.replace(Some(path.to_path_buf()));
+        let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        imp.window_title.set_title(&name);
+        self.set_title(Some(&name));
+        self.update_navigation();
+        self.cancel_spinner();
+        let id = glib::timeout_add_local_once(SPINNER_DELAY, glib::clone!(#[weak(rename_to = win)] self, move || {
+            win.imp().spinner_source.take();
+            win.imp().spinner.set_visible(true);
+        }));
+        imp.spinner_source.replace(Some(id));
+        if let Some(loader) = imp.loader.borrow().as_ref() {
+            loader.load(imp.image_id.get(), path);
+        }
+    }
+
+    fn on_loaded(&self, result: LoadResult) {
+        let imp = self.imp();
+        if result.image_id != imp.image_id.get() {
+            return; // imagem obsoleta
+        }
+        if !imp.first_frame_logged.get() {
+            crate::mark("textura entregue à janela");
+        }
+        self.cancel_spinner();
+        let Some(texture) = result.texture.as_ref() else {
+            imp.canvas.set_texture(None, 1);
+            imp.shown_image_id.set(0);
+            self.set_ocr_busy(false);
+            imp.error_page.set_description(Some(&glib::markup_escape_text(result.error.as_deref().unwrap_or(""))));
+            imp.stack.set_visible_child_name("error");
+            return;
+        };
+        imp.canvas.set_texture(Some(texture), result.orientation);
+        imp.shown_image_id.set(result.image_id);
+        imp.ocr_overlay.set_boxes(&Default::default());
+        imp.ocr_image_id.set(0);
+        imp.stack.set_visible_child_name("image");
+        self.preload_neighbour();
+        if self.text_mode_enabled() {
+            self.request_ocr();
+        }
+
+        if !imp.first_frame_logged.get() {
+            imp.first_frame_logged.set(true);
+            // Regra 5: o OCR só é carregado depois de a imagem estar no ecrã.
+            self.run_after_paint(glib::clone!(#[weak(rename_to = win)] self, move || {
+                glib::idle_add_local_once(move || {
+                    win.ensure_ocr();
+                });
+            }));
+            if imp.t0_us.get() != 0 {
+                self.report_after_paint(imp.t0_us.get(), "primeiro frame com imagem", &result);
+            }
+        } else if imp.nav_start_us.get() != 0 {
+            self.report_after_paint(imp.nav_start_us.get(), "imagem seguinte", &result);
+            imp.nav_start_us.set(0);
+        }
+    }
+
+    fn preload_neighbour(&self) {
+        let imp = self.imp();
+        let next = imp.index.get() + imp.direction.get();
+        let folder = imp.folder.borrow();
+        if next >= 0 && (next as usize) < folder.len() {
+            if let Some(loader) = imp.loader.borrow().as_ref() {
+                loader.preload(&folder[next as usize]);
+            }
+        }
+    }
+
+    fn cancel_spinner(&self) {
+        let imp = self.imp();
+        if let Some(id) = imp.spinner_source.take() {
+            id.remove();
+        }
+        imp.spinner.set_visible(false);
+    }
+
+    fn update_navigation(&self) {
+        let imp = self.imp();
+        let len = imp.folder.borrow().len() as isize;
+        let index = imp.index.get();
+        self.action("previous").set_enabled(index > 0);
+        self.action("next").set_enabled(index >= 0 && index < len - 1);
+        self.action("first").set_enabled(index > 0);
+        self.action("last").set_enabled(index >= 0 && index < len - 1);
+        if len > 1 {
+            imp.window_title.set_subtitle(&format!("{} / {}", index + 1, len));
+        } else {
+            imp.window_title.set_subtitle("");
+        }
+    }
+
+    // --- medições (meta da Fase 1) -----------------------------------------
+
+    /// Chama `f` depois do próximo frame pintado (espera pelo map se preciso).
+    fn run_after_paint<F: FnOnce() + 'static>(&self, f: F) {
+        let f = RefCell::new(Some(f));
+        match self.frame_clock() {
+            Some(clock) => {
+                let handler: std::rc::Rc<RefCell<Option<glib::SignalHandlerId>>> = Default::default();
+                let h = handler.clone();
+                let id = clock.connect_after_paint(move |clock| {
+                    if let Some(id) = h.borrow_mut().take() {
+                        clock.disconnect(id);
+                    }
+                    if let Some(f) = f.borrow_mut().take() {
+                        f();
+                    }
+                });
+                handler.replace(Some(id));
+            }
+            None => {
+                let handler: std::rc::Rc<RefCell<Option<glib::SignalHandlerId>>> = Default::default();
+                let h = handler.clone();
+                let id = self.connect_map(move |win| {
+                    if let Some(id) = h.borrow_mut().take() {
+                        win.disconnect(id);
+                    }
+                    if let Some(f) = f.borrow_mut().take() {
+                        win.run_after_paint(f);
+                    }
+                });
+                handler.replace(Some(id));
+            }
+        }
+    }
+
+    fn report_after_paint(&self, start_us: i64, label: &'static str, result: &LoadResult) {
+        if !timing_enabled() {
+            return;
+        }
+        let (decode_ms, path) = (result.decode_ms, result.path.clone());
+        let size = result.texture.as_ref().map(|t| (t.width(), t.height())).unwrap_or_default();
+        self.run_after_paint(move || {
+            let elapsed_ms = (glib::monotonic_time() - start_us) as f64 / 1000.0;
+            let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            eprintln!(
+                "optic: {label} em {elapsed_ms:.1} ms (decodificação {decode_ms:.1} ms, {}×{}, {name})",
+                size.0, size.1
+            );
+        });
+    }
+
+    // --- zoom --------------------------------------------------------------
+
+    fn update_zoom_label(&self) {
+        let imp = self.imp();
+        let has_image = imp.canvas.texture().is_some();
+        imp.zoom_button.set_visible(has_image);
+        if has_image {
+            imp.zoom_button.set_label(&format!("{}%", (imp.canvas.scale() * 100.0).round()));
+        }
+    }
+
+    // --- abrir ficheiros ---------------------------------------------------
+
+    fn on_open(&self) {
+        let filter = gtk::FileFilter::new();
+        filter.set_name(Some("Imagens"));
+        for suffix in IMAGE_SUFFIXES {
+            filter.add_suffix(suffix);
+        }
+        filter.add_mime_type("image/*");
+        let filters = gio::ListStore::new::<gtk::FileFilter>();
+        filters.append(&filter);
+        let dialog = gtk::FileDialog::builder().title("Abrir imagem").filters(&filters).build();
+        if let Some(parent) = self.imp().current.borrow().as_ref().and_then(|p| p.parent()) {
+            dialog.set_initial_folder(Some(&gio::File::for_path(parent)));
+        }
+        dialog.open(Some(self), gio::Cancellable::NONE, glib::clone!(#[weak(rename_to = win)] self, move |res| {
+            if let Ok(file) = res {
+                win.open_file(&file);
+            }
+        }));
+    }
+
+    // --- modo texto (Fase 2) -----------------------------------------------
+
+    fn text_mode_enabled(&self) -> bool {
+        self.action("text-mode").state().and_then(|v| v.get::<bool>()).unwrap_or(false)
+    }
+
+    fn ensure_ocr(&self) {
+        let imp = self.imp();
+        if imp.ocr.borrow().is_some() {
+            return;
+        }
+        let (engine, languages) = imp.ocr_options.borrow().clone();
+        let (service, receiver) = OcrService::new(&engine, &languages, None);
+        imp.ocr.replace(Some(service));
+        let weak = self.downgrade();
+        glib::spawn_future_local(async move {
+            while let Ok(result) = receiver.recv().await {
+                let Some(win) = weak.upgrade() else { break };
+                win.on_ocr_result(result);
+            }
+        });
+    }
+
+    fn on_text_mode(&self, enabled: bool) {
+        let imp = self.imp();
+        imp.ocr_overlay.set_visible(enabled);
+        self.update_text_actions();
+        if enabled {
+            self.request_ocr();
+        } else {
+            self.set_ocr_busy(false);
+            if let Some(ocr) = imp.ocr.borrow().as_ref() {
+                ocr.cancel();
+            }
+        }
+    }
+
+    fn request_ocr(&self) {
+        let imp = self.imp();
+        let shown = imp.shown_image_id.get();
+        let Some(path) = imp.current.borrow().clone() else { return };
+        if shown == 0 || imp.ocr_image_id.get() == shown {
+            return; // sem imagem, ou as caixas desta imagem já estão no overlay
+        }
+        self.set_ocr_busy(true);
+        self.ensure_ocr();
+        if let Some(ocr) = imp.ocr.borrow().as_ref() {
+            ocr.request(shown, &path);
+        }
+    }
+
+    fn on_ocr_result(&self, result: OcrResult) {
+        let imp = self.imp();
+        if result.image_id != imp.shown_image_id.get() {
+            return; // resultado de uma imagem que já não está aberta (regra 6)
+        }
+        self.set_ocr_busy(false);
+        imp.ocr_image_id.set(result.image_id);
+        imp.ocr_overlay.set_boxes(&result.boxes);
+        if timing_enabled() {
+            let origin = if result.cached { "cache".to_string() } else { format!("{:.0} ms", result.elapsed_ms) };
+            eprintln!("optic: OCR com {} palavras ({origin})", result.boxes.len());
+        }
+        if !self.text_mode_enabled() {
+            return;
+        }
+        if let Some(err) = &result.error {
+            self.toast(&format!("Não foi possível reconhecer o texto: {err}"));
+        } else if result.boxes.is_empty() {
+            self.toast("Não foi encontrado texto nesta imagem");
+        }
+    }
+
+    fn set_ocr_busy(&self, busy: bool) {
+        self.imp().ocr_status.set_visible(busy && self.text_mode_enabled());
+    }
+
+    // --- seleção e cópia (Fase 3) ---------------------------------------------
+
+    fn update_text_actions(&self) {
+        let overlay = &self.imp().ocr_overlay;
+        let active = overlay.is_active();
+        let selected = active && overlay.has_selection();
+        self.action("copy").set_enabled(selected);
+        self.action("copy-all").set_enabled(active);
+        self.action("select-all").set_enabled(active);
+        self.action("clear-selection").set_enabled(selected);
+    }
+
+    fn copy(&self, text: String) {
+        if text.is_empty() {
+            return;
+        }
+        self.clipboard().set_text(&text);
+        let words = text.split_whitespace().count();
+        self.toast(&if words == 1 { "Copiada 1 palavra".to_string() } else { format!("Copiadas {words} palavras") });
+    }
+
+    // --- utilitários -------------------------------------------------------
+
+    fn toast(&self, message: &str) {
+        self.imp().toast_overlay.add_toast(adw::Toast::new(message));
+    }
+
+    /// Acesso para testes e medições.
+    pub fn canvas(&self) -> OpticCanvas {
+        self.imp().canvas.get()
+    }
+
+    pub fn ocr_overlay(&self) -> OcrOverlay {
+        self.imp().ocr_overlay.get()
+    }
+
+    /// Título e subtítulo mostrados na barra (nome do ficheiro, "i / n").
+    pub fn header_text(&self) -> (String, String) {
+        let title = &self.imp().window_title;
+        (title.title().to_string(), title.subtitle().to_string())
+    }
+
+    pub fn is_ocr_busy(&self) -> bool {
+        self.imp().ocr_status.is_visible()
+    }
+}
