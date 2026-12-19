@@ -11,6 +11,7 @@
 //!        grabanim:<pega>:segundos, slideanim:segundos, aspect:<rótulo>, portrait:0|1,
 //!        nudge:dx:dy[:shift], straighten:graus (deslizador), actions:a,b,c (ativas e atalhos),
 //!        export:clip|copy|replace (v2 Fase 8, sem diálogo), exported (espera), clipimg, ls:pasta,
+//!        rename (abre o campo do nome), name:<texto>, enter, blur, clickout (clique fora do campo),
 //!        ou o nome de uma ação da janela (next, zoom-in, text-mode, copy, ...).
 //! Requer OPTIC_PKGDATADIR com optic.gresource.
 
@@ -281,6 +282,32 @@ fn main() -> glib::ExitCode {
                         }
                     }
                     "einfo" => println!("einfo {}", edit_info(&win)),
+                    // Nome do ficheiro: name:<texto> escreve no campo, enter confirma,
+                    // blur tira-lhe o foco (clique na imagem).
+                    "name" => {
+                        let entry = win.name_entry();
+                        entry.set_text(&act["name:".len()..]);
+                        println!("name a_editar={} foco={} texto={:?}", win.is_renaming(), entry.has_focus() || entry.focus_child().is_some(), entry.text());
+                    }
+                    "enter" => {
+                        win.name_entry().emit_activate();
+                        let (title, sub) = win.header_text();
+                        println!("enter a_editar={} title={title} sub={sub} erro={}", win.is_renaming(), win.name_entry().has_css_class("error"));
+                    }
+                    "bp" => {
+                        let bp = win.current_breakpoint().and_then(|b| b.condition()).map(|c| c.to_str().to_string());
+                        println!("bp largura={} header={} bp={bp:?}", win.width(), win.header_min_width());
+                    }
+                    "clickout" => {
+                        win.rename_click_at(450.0, 300.0);
+                        let (title, sub) = win.header_text();
+                        println!("clickout a_editar={} title={title} sub={sub}", win.is_renaming());
+                    }
+                    "blur" => {
+                        gtk::prelude::GtkWindowExt::set_focus(&win, None::<&gtk::Widget>);
+                        let (title, sub) = win.header_text();
+                        println!("blur a_editar={} title={title} sub={sub}", win.is_renaming());
+                    }
                     "export" => {
                         use optic::window::ExportKind;
                         let kind = match parts[1] {
