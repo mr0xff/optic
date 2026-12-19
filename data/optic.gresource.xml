@@ -2,6 +2,7 @@
 <gresources>
   <gresource prefix="/io/github/mr0xff/Optic">
     <file preprocess="xml-stripblanks" alias="ui/window.ui">window.ui</file>
+    <file preprocess="xml-stripblanks" alias="ui/editor.ui">editor.ui</file>
     <file>style.css</file>
     <!-- Gtk.Application carrega gtk/help-overlay.ui automaticamente (Ctrl+?) -->
     <file preprocess="xml-stripblanks" alias="gtk/help-overlay.ui">shortcuts.ui</file>

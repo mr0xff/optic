@@ -7,6 +7,9 @@
 //!        edit:<op> (v2: cw, ccw, fh, fv, s<graus>, crop<x>,<y>,<w>,<h>,
 //!        ratio<w>x<h>, whole, result, reset), centre (ponto da imagem no centro),
 //!        trace:<ação> (escala por frame durante uma animação), pan:dx:dy, roundtrip (erro máximo de widget_to_image ∘ image_to_widget),
+//!        editor (abre o editor, v2 Fase 7), einfo, grab:<pega>:dx:dy (nw, n, ne, e, se, s, sw, w, move),
+//!        grabanim:<pega>:segundos, slideanim:segundos, aspect:<rótulo>, portrait:0|1,
+//!        nudge:dx:dy[:shift], straighten:graus (deslizador), actions:a,b,c (ativas e atalhos),
 //!        ou o nome de uma ação da janela (next, zoom-in, text-mode, copy, ...).
 //! Requer OPTIC_PKGDATADIR com optic.gresource.
 
@@ -32,8 +35,42 @@ fn render(widget: &impl IsA<gtk::Widget>, path: &std::path::Path) {
     println!("shot {} {w}x{h}", path.display());
 }
 
-fn parts_name(v: &[String]) -> usize {
-    v.len()
+/// Média, p95, máximo e frames acima de 25 ms (intervalos entre frames, em ms).
+fn frame_stats(d: &[f64]) -> String {
+    let slow: Vec<usize> = d.iter().enumerate().filter(|(_, x)| **x > 25.0).map(|(i, _)| i).collect();
+    let mut d = d.to_vec();
+    d.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    let n = d.len().max(1);
+    format!(
+        "frames={} média={:.1}ms p95={:.1}ms máx={:.1}ms >25ms={}",
+        d.len(), d.iter().sum::<f64>() / n as f64, d.get(n * 95 / 100).copied().unwrap_or(0.0),
+        d.last().copied().unwrap_or(0.0), d.iter().filter(|x| **x > 25.0).count()
+    ) + &format!(" (lentos nos frames {:?})", slow)
+}
+
+/// Ponto da pega no ecrã.
+fn handle_point(win: &OpticWindow, name: &str) -> (f64, f64) {
+    let r = win.crop_overlay().crop_rect().expect("sem recorte");
+    let (cx, cy) = (r.x + r.w / 2.0, r.y + r.h / 2.0);
+    let (l, t, rr, b) = (r.x, r.y, r.x + r.w, r.y + r.h);
+    match name {
+        "nw" => (l, t), "n" => (cx, t), "ne" => (rr, t), "e" => (rr, cy),
+        "se" => (rr, b), "s" => (cx, b), "sw" => (l, b), "w" => (l, cy),
+        "move" => (cx, cy),
+        o => panic!("pega desconhecida: {o}"),
+    }
+}
+
+fn edit_info(win: &OpticWindow) -> String {
+    let panel = win.editor_panel();
+    let e = win.canvas().edit();
+    let r = win.crop_overlay().crop_rect();
+    format!(
+        "q={} fh={} fv={} s={:.1} aspect={:?} crop=({:.1},{:.1},{:.1},{:.1}) ecrã={} editing={} undo={} redo={}",
+        e.quarter_turns, e.flip_h, e.flip_v, e.straighten_deg, e.aspect, e.crop.x, e.crop.y, e.crop.w, e.crop.h,
+        r.map(|r| format!("({:.0},{:.0},{:.0},{:.0})", r.x, r.y, r.w, r.h)).unwrap_or_default(),
+        win.is_editing(), panel.can_undo(), panel.can_redo()
+    )
 }
 
 fn word_point(win: &OpticWindow, i: usize, fx: f32, fy: f32) -> (f64, f64) {
@@ -203,14 +240,7 @@ fn main() -> glib::ExitCode {
                             let phase = (t - start) as f64 / 1e6;
                             c.zoom_to_now(c.fit_scale() * (1.6 + 0.5 * (phase * 4.0).sin()), Some((400.0, 300.0)));
                             if (t - start) as f64 >= secs * 1e6 {
-                                let mut d = st.2.clone();
-                                d.sort_by(|a, b| a.partial_cmp(b).unwrap());
-                                let n = d.len();
-                                println!(
-                                    "anim frames={n} média={:.1}ms p95={:.1}ms máx={:.1}ms >25ms={}",
-                                    d.iter().sum::<f64>() / n as f64, d[n * 95 / 100], d[n - 1],
-                                    d.iter().filter(|x| **x > 25.0).count()
-                                );
+                                println!("anim {}", frame_stats(&st.2));
                                 return glib::ControlFlow::Break;
                             }
                             glib::ControlFlow::Continue
@@ -229,7 +259,7 @@ fn main() -> glib::ExitCode {
                             st.1.push(format!("{ms:.0}ms:{:.3}@({ox:.0},{oy:.0})", c.scale()));
                             if c.is_animating() { st.2 += 1; }
                             if ms >= 350.0 {
-                                println!("trace {} frames_animados={} | {}", parts_name(&st.1), st.2, st.1.join(" "));
+                                println!("trace {} frames_animados={} | {}", st.1.len(), st.2, st.1.join(" "));
                                 return glib::ControlFlow::Break;
                             }
                             glib::ControlFlow::Continue
@@ -239,6 +269,91 @@ fn main() -> glib::ExitCode {
                         for _ in 0..times {
                             let _ = WidgetExt::activate_action(&win, &format!("win.{action}"), None);
                         }
+                    }
+                    "einfo" => println!("einfo {}", edit_info(&win)),
+                    "actions" => {
+                        // Estado das ações e respetivos atalhos.
+                        let app = win.application().unwrap();
+                        let line: Vec<String> = parts[1].split(',').map(|n| {
+                            let enabled = ActionGroupExt::is_action_enabled(&win, n);
+                            let text = win.action_state(n).and_then(|v| v.get::<bool>()).map(|b| format!("={b}")).unwrap_or_default();
+                            let accels = app.accels_for_action(&format!("win.{n}"));
+                            format!("{n}{text}:{}[{}]", if enabled { "on" } else { "off" }, accels.join(" "))
+                        }).collect();
+                        println!("actions {}", line.join(" "));
+                    }
+                    "editor" => {
+                        let _ = WidgetExt::activate_action(&win, "win.edit", None);
+                    }
+                    "grab" => {
+                        let (x, y) = handle_point(&win, parts[1]);
+                        let (dx, dy): (f64, f64) = (parts[2].parse().unwrap(), parts[3].parse().unwrap());
+                        let crop = win.crop_overlay();
+                        let ok = crop.begin_drag(x, y);
+                        for k in 1..=10 {
+                            crop.drag_update(dx * k as f64 / 10.0, dy * k as f64 / 10.0);
+                        }
+                        crop.end_drag();
+                        println!("grab {} ok={ok} {}", parts[1], edit_info(&win));
+                    }
+                    "aspect" => {
+                        let label = &act["aspect:".len()..];
+                        let ok = win.editor_panel().choose_aspect(label);
+                        println!("aspect {label} ok={ok} {}", edit_info(&win));
+                    }
+                    "portrait" => {
+                        win.editor_panel().set_portrait(parts[1] == "1");
+                        println!("portrait {} {}", parts[1], edit_info(&win));
+                    }
+                    "nudge" => {
+                        let (dx, dy): (f64, f64) = (parts[1].parse().unwrap(), parts[2].parse().unwrap());
+                        win.editor_panel().nudge(dx, dy, parts.get(3) == Some(&"shift"));
+                        println!("nudge {} {}", &act[6..], edit_info(&win));
+                    }
+                    "straighten" => {
+                        let panel = win.editor_panel();
+                        panel.begin_gesture();
+                        panel.straighten_scale().set_value(parts[1].parse().unwrap());
+                        panel.end_gesture();
+                        println!("straighten {} {}", parts[1], edit_info(&win));
+                    }
+                    "grabanim" | "slideanim" => {
+                        // Gesto contínuo durante `segundos`: mede os intervalos entre frames.
+                        let slide = parts[0] == "slideanim";
+                        let secs: f64 = parts[if slide { 1 } else { 2 }].parse().unwrap();
+                        let panel = win.editor_panel();
+                        let crop = win.crop_overlay();
+                        if slide {
+                            panel.begin_gesture();
+                        } else {
+                            let (x, y) = handle_point(&win, parts[1]);
+                            assert!(crop.begin_drag(x, y));
+                        }
+                        let state: Rc<RefCell<(Option<i64>, i64, Vec<f64>)>> = Rc::new(RefCell::new((None, 0, Vec::new())));
+                        let w2 = win.clone();
+                        canvas.add_tick_callback(move |_, clock| {
+                            let t = clock.frame_time();
+                            let mut st = state.borrow_mut();
+                            let start = *st.0.get_or_insert(t);
+                            if t != start {
+                                let d = (t - st.1) as f64 / 1000.0;
+                                st.2.push(d);
+                            }
+                            st.1 = t;
+                            let phase = (t - start) as f64 / 1e6;
+                            let wave = (phase * 3.0).sin();
+                            if slide {
+                                panel.straighten_scale().set_value(30.0 * wave);
+                            } else {
+                                crop.drag_update(-120.0 * wave.abs(), -80.0 * wave.abs());
+                            }
+                            if phase >= secs {
+                                if slide { panel.end_gesture() } else { crop.end_drag() }
+                                println!("{} {} | {}", if slide { "slideanim" } else { "grabanim" }, frame_stats(&st.2), edit_info(&w2));
+                                return glib::ControlFlow::Break;
+                            }
+                            glib::ControlFlow::Continue
+                        });
                     }
                     name => {
                         let _ = WidgetExt::activate_action(&win, &format!("win.{name}"), None);

@@ -7,52 +7,118 @@ template $OpticWindow: Adw.ApplicationWindow {
   width-request: 360;
   height-request: 294;
   title: _("Optic");
+  // Janelas estreitas: o painel do editor passa para baixo da imagem.
+  Adw.Breakpoint {
+    condition ("max-width: 700sp")
+
+    setters {
+      editor_box.orientation: vertical;
+      editor_separator.orientation: horizontal;
+    }
+  }
 
   content: Adw.ToolbarView {
     [top]
-    Adw.HeaderBar header_bar {
-      title-widget: Adw.WindowTitle window_title {
-        title: _("Optic");
-      };
+    Stack header_stack {
+      transition-type: crossfade;
+      hhomogeneous: false;
+      vhomogeneous: true;
 
-      [start]
-      Button {
-        icon-name: "go-previous-symbolic";
-        tooltip-text: _("Imagem anterior");
-        action-name: "win.previous";
+      StackPage {
+        name: "viewer";
+
+        child: Adw.HeaderBar header_bar {
+          title-widget: Adw.WindowTitle window_title {
+            title: _("Optic");
+          };
+
+          [start]
+          Button {
+            icon-name: "go-previous-symbolic";
+            tooltip-text: _("Imagem anterior");
+            action-name: "win.previous";
+          }
+
+          [start]
+          Button {
+            icon-name: "go-next-symbolic";
+            tooltip-text: _("Imagem seguinte");
+            action-name: "win.next";
+          }
+
+          [end]
+          MenuButton {
+            icon-name: "open-menu-symbolic";
+            tooltip-text: _("Menu principal");
+            menu-model: primary_menu;
+            primary: true;
+          }
+
+          [end]
+          Button edit_button {
+            icon-name: "document-edit-symbolic";
+            tooltip-text: _("Editar (Ctrl+E)");
+            action-name: "win.edit";
+          }
+
+          [end]
+          ToggleButton text_mode_button {
+            icon-name: "insert-text-symbolic";
+            tooltip-text: _("Modo texto (Ctrl+T)");
+            action-name: "win.text-mode";
+          }
+
+          [end]
+          Button zoom_button {
+            tooltip-text: _("Alternar entre ajustar à janela e tamanho real");
+            action-name: "win.zoom-toggle";
+
+            styles [
+              "flat",
+              "numeric",
+            ]
+          }
+        };
       }
 
-      [start]
-      Button {
-        icon-name: "go-next-symbolic";
-        tooltip-text: _("Imagem seguinte");
-        action-name: "win.next";
-      }
+      StackPage {
+        name: "editor";
 
-      [end]
-      MenuButton {
-        icon-name: "open-menu-symbolic";
-        tooltip-text: _("Menu principal");
-        menu-model: primary_menu;
-        primary: true;
-      }
+        child: Adw.HeaderBar {
+          title-widget: Adw.WindowTitle editor_title {
+            title: _("Editar");
+          };
 
-      [end]
-      ToggleButton text_mode_button {
-        icon-name: "insert-text-symbolic";
-        tooltip-text: _("Modo texto (Ctrl+T)");
-        action-name: "win.text-mode";
-      }
+          [start]
+          Button {
+            label: _("_Cancelar");
+            use-underline: true;
+            tooltip-text: _("Descartar as alterações (Escape)");
+            action-name: "win.edit-cancel";
+          }
 
-      [end]
-      Button zoom_button {
-        tooltip-text: _("Alternar entre ajustar à janela e tamanho real");
-        action-name: "win.zoom-toggle";
+          [end]
+          Button {
+            label: _("_Repor");
+            use-underline: true;
+            tooltip-text: _("Voltar à imagem original");
+            action-name: "win.edit-reset";
+          }
 
-        styles [
-          "flat",
-          "numeric",
-        ]
+          [end]
+          Button {
+            icon-name: "edit-redo-symbolic";
+            tooltip-text: _("Refazer (Ctrl+Shift+Z)");
+            action-name: "win.edit-redo";
+          }
+
+          [end]
+          Button {
+            icon-name: "edit-undo-symbolic";
+            tooltip-text: _("Anular (Ctrl+Z)");
+            action-name: "win.edit-undo";
+          }
+        };
       }
     }
 
@@ -85,50 +151,66 @@ template $OpticWindow: Adw.ApplicationWindow {
         StackPage {
           name: "image";
 
-          child: Overlay {
-            child: $OpticCanvas canvas {
-              hexpand: true;
-              vexpand: true;
-            };
+          child: Box editor_box {
+            Overlay {
+              child: $OpticCanvas canvas {
+                hexpand: true;
+                vexpand: true;
+              };
 
-            [overlay]
-            $OpticOcrOverlay ocr_overlay {
-              visible: false;
-            }
-
-            [overlay]
-            Box ocr_status {
-              visible: false;
-              halign: center;
-              valign: end;
-              margin-bottom: 18;
-              spacing: 10;
-              can-target: false;
-
-              styles [
-                "osd",
-                "toolbar",
-                "ocr-status",
-              ]
-
-              Adw.Spinner {
-                width-request: 16;
-                height-request: 16;
+              [overlay]
+              $OpticOcrOverlay ocr_overlay {
+                visible: false;
               }
 
-              Label {
-                label: _("A reconhecer texto…");
+              [overlay]
+              $OpticCropOverlay crop_overlay {
+                visible: false;
+              }
+
+              [overlay]
+              Box ocr_status {
+                visible: false;
+                halign: center;
+                valign: end;
+                margin-bottom: 18;
+                spacing: 10;
+                can-target: false;
+
+                styles [
+                  "osd",
+                  "toolbar",
+                  "ocr-status",
+                ]
+
+                Adw.Spinner {
+                  width-request: 16;
+                  height-request: 16;
+                }
+
+                Label {
+                  label: _("A reconhecer texto…");
+                }
+              }
+
+              [overlay]
+              Adw.Spinner spinner {
+                visible: false;
+                halign: center;
+                valign: center;
+                width-request: 48;
+                height-request: 48;
+                can-target: false;
               }
             }
 
-            [overlay]
-            Adw.Spinner spinner {
+            Separator editor_separator {
+              orientation: vertical;
+              visible: bind editor_panel.visible;
+            }
+
+            $OpticEditorPanel editor_panel {
               visible: false;
-              halign: center;
-              valign: center;
-              width-request: 48;
-              height-request: 48;
-              can-target: false;
             }
           };
         }

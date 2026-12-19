@@ -3,10 +3,13 @@
 //! Os módulos sem GTK (`exif`, `folder`, `selection`, `ocr`, `edit`) têm a lógica
 //! pura e os testes unitários. Os widgets (`canvas`, `ocr_overlay`, `window`)
 //! usam os `.ui` do GResource (data/ui/*.blp).
-//! `edit` (v2) é o modelo de edição puro: rotação, espelho, endireitar e recorte.
+//! `edit` (v2) é o modelo de edição puro: rotação, espelho, endireitar e recorte;
+//! `editor` (painel, data/ui/editor.blp) e `crop_overlay` são a sua interface.
 
 pub mod canvas;
+pub mod crop_overlay;
 pub mod edit;
+pub mod editor;
 pub mod exif;
 pub mod folder;
 pub mod loader;

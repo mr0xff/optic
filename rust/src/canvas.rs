@@ -29,7 +29,8 @@ const WHEEL_PAN_PX: f64 = 64.0;
 const SWIPE_THRESHOLD_PX: f64 = 80.0;
 const SWIPE_VELOCITY: f64 = 600.0;
 
-/// Diz se um ponto (coordenadas do widget) está sobre texto (Fase 3).
+/// Diz se um ponto (coordenadas do widget) pertence a outra camada: texto
+/// (Fase 3) ou o recorte do editor (v2). Essa camada fica com o arrasto.
 pub type HitTest = Box<dyn Fn(f64, f64) -> bool>;
 
 mod imp {
@@ -52,6 +53,9 @@ mod imp {
         pub swipe_dx: Cell<f64>,
         pub swipe_done: Cell<bool>,
         pub text_hit_test: RefCell<Option<HitTest>>,
+        pub edit_hit_test: RefCell<Option<HitTest>>,
+        /// Margem livre à volta da imagem ajustada (editor: espaço para as pegas).
+        pub margin: Cell<f64>,
         pub cursor_override: RefCell<Option<String>>,
         pub edit: Cell<Option<EditState>>,
         pub edit_whole: Cell<bool>,
@@ -139,10 +143,14 @@ mod imp {
             let (raw_w, raw_h) = if edit.is_identity() {
                 ((texture.width() as f64 * s) as f32, (texture.height() as f64 * s) as f32)
             } else {
-                snapshot.scale(s as f32, s as f32);
-                snapshot.translate(&graphene::Point::new(-view.x as f32, -view.y as f32));
-                apply_ops(snapshot, &edit.ops());
-                (texture.width() as f32, texture.height() as f32)
+                // A escala entra nas translações e no tamanho da textura (e não num
+                // snapshot.scale antes da rotação): assim a textura chega à rotação
+                // já ao tamanho do ecrã. Com a escala primeiro, o renderizador
+                // rasterizava a foto inteira (12 MP) a cada frame ao endireitar.
+                let sf = s as f32;
+                snapshot.translate(&graphene::Point::new(-view.x as f32 * sf, -view.y as f32 * sf));
+                apply_ops(snapshot, &scale_ops(&edit.ops(), sf));
+                (texture.width() as f32 * sf, texture.height() as f32 * sf)
             };
             apply_ops(snapshot, &orientation_ops(self.orientation.get(), raw_w, raw_h));
             // Trilinear (mipmaps) ao reduzir; ao ampliar muito, pixels nítidos.
@@ -159,6 +167,17 @@ mod imp {
             }
             snapshot.restore();
         }
+    }
+
+    /// As mesmas operações com as translações multiplicadas por `s`:
+    /// S(s)·ops = ops'·S(s), porque rotações e espelhos comutam com a escala uniforme.
+    fn scale_ops(ops: &[Op], s: f32) -> Vec<Op> {
+        ops.iter()
+            .map(|op| match *op {
+                Op::Translate(x, y) => Op::Translate(x * s, y * s),
+                other => other,
+            })
+            .collect()
     }
 
     fn apply_ops(snapshot: &gtk::Snapshot, ops: &[Op]) {
@@ -246,6 +265,22 @@ impl OpticCanvas {
         self.changed();
     }
 
+    /// Margem, em pixels do widget, entre a imagem ajustada e os bordos.
+    pub fn set_fit_margin(&self, margin: f64) {
+        let imp = self.imp();
+        if imp.margin.get() == margin {
+            return;
+        }
+        self.finish_animation();
+        imp.margin.set(margin);
+        if imp.fit.get() {
+            self.apply_fit(self.width(), self.height());
+        } else {
+            self.clamp_offsets();
+        }
+        self.changed();
+    }
+
     // --- transformações: única fonte de verdade ----------------------------
 
     fn display_matrix(&self) -> crate::edit::Affine {
@@ -260,6 +295,20 @@ impl OpticCanvas {
 
     pub fn widget_to_image(&self, x: f64, y: f64) -> (f64, f64) {
         self.display_matrix().invert().apply(x, y)
+    }
+
+    /// Espaço editado F → widget. O recorte, alinhado em F, fica alinhado no ecrã.
+    pub fn edit_to_widget(&self, x: f64, y: f64) -> (f64, f64) {
+        self.view_matrix().apply(x, y)
+    }
+
+    pub fn widget_to_edit(&self, x: f64, y: f64) -> (f64, f64) {
+        self.view_matrix().invert().apply(x, y)
+    }
+
+    fn view_matrix(&self) -> crate::edit::Affine {
+        let imp = self.imp();
+        self.edit().view_matrix(imp.edit_whole.get(), imp.scale.get(), (imp.offset_x.get(), imp.offset_y.get()))
     }
 
     /// Região visível (recorte ou imagem editada inteira), em coordenadas do widget.
@@ -308,7 +357,8 @@ impl OpticCanvas {
         if iw <= 0.0 || ih <= 0.0 || width <= 0 || height <= 0 {
             return 1.0;
         }
-        (width as f64 / iw).min(height as f64 / ih).min(1.0)
+        let m = 2.0 * self.imp().margin.get();
+        ((width as f64 - m).max(1.0) / iw).min((height as f64 - m).max(1.0) / ih).min(1.0)
     }
 
     pub fn fit_scale(&self) -> f64 {
@@ -365,8 +415,9 @@ impl OpticCanvas {
         let (cx, cy) = ((ax - ox0) / s0, (ay - oy0) / s0);
         let s = scale.min(MAX_SCALE);
         let (iw, ih) = self.content_size();
-        let ox = Self::clamp_axis(ax - cx * s, iw * s, self.width() as f64);
-        let oy = Self::clamp_axis(ay - cy * s, ih * s, self.height() as f64);
+        let m = self.imp().margin.get();
+        let ox = Self::clamp_axis(ax - cx * s, iw * s, self.width() as f64, m);
+        let oy = Self::clamp_axis(ay - cy * s, ih * s, self.height() as f64, m);
         Some(((s, ox, oy), false))
     }
 
@@ -497,11 +548,12 @@ impl OpticCanvas {
         imp.offset_y.set((height as f64 - ih * s) / 2.0);
     }
 
-    fn clamp_axis(offset: f64, content: f64, view: f64) -> f64 {
-        if content <= view {
+    /// Com margem `m`, o conteúdo maior do que a vista pode afastar-se até `m` dos bordos.
+    fn clamp_axis(offset: f64, content: f64, view: f64, m: f64) -> f64 {
+        if content <= view - 2.0 * m {
             (view - content) / 2.0
         } else {
-            offset.max(view - content).min(0.0)
+            offset.max(view - content - m).min(m)
         }
     }
 
@@ -510,15 +562,17 @@ impl OpticCanvas {
         let imp = self.imp();
         let (iw, ih) = self.content_size();
         let s = imp.scale.get();
-        imp.offset_x.set(Self::clamp_axis(imp.offset_x.get(), iw * s, self.width() as f64));
-        imp.offset_y.set(Self::clamp_axis(imp.offset_y.get(), ih * s, self.height() as f64));
+        let m = imp.margin.get();
+        imp.offset_x.set(Self::clamp_axis(imp.offset_x.get(), iw * s, self.width() as f64, m));
+        imp.offset_y.set(Self::clamp_axis(imp.offset_y.get(), ih * s, self.height() as f64, m));
         self.update_cursor();
     }
 
     fn can_pan(&self) -> bool {
         let (iw, ih) = self.content_size();
         let s = self.scale();
-        self.texture().is_some() && (iw * s > self.width() as f64 + 0.5 || ih * s > self.height() as f64 + 0.5)
+        let m = 2.0 * self.imp().margin.get();
+        self.texture().is_some() && (iw * s > self.width() as f64 - m + 0.5 || ih * s > self.height() as f64 - m + 0.5)
     }
 
     pub fn pan_by(&self, dx: f64, dy: f64) {
@@ -558,8 +612,15 @@ impl OpticCanvas {
         self.imp().text_hit_test.replace(func);
     }
 
-    fn on_text(&self, x: f64, y: f64) -> bool {
-        self.imp().text_hit_test.borrow().as_ref().is_some_and(|f| f(x, y))
+    pub fn set_edit_hit_test(&self, func: Option<HitTest>) {
+        self.imp().edit_hit_test.replace(func);
+    }
+
+    /// O ponto pertence a outra camada (texto ou recorte)?
+    fn on_layer(&self, x: f64, y: f64) -> bool {
+        let imp = self.imp();
+        imp.text_hit_test.borrow().as_ref().is_some_and(|f| f(x, y))
+            || imp.edit_hit_test.borrow().as_ref().is_some_and(|f| f(x, y))
     }
 
     pub fn connect_transform_changed<F: Fn(&Self) + 'static>(&self, f: F) -> glib::SignalHandlerId {
@@ -625,7 +686,7 @@ impl OpticCanvas {
         drag.set_button(gdk::BUTTON_PRIMARY);
         drag.connect_drag_begin(glib::clone!(#[weak(rename_to = obj)] self, move |g, x, y| {
             obj.finish_animation();
-            if !obj.can_pan() || obj.on_text(x, y) {
+            if !obj.can_pan() || obj.on_layer(x, y) {
                 g.set_state(gtk::EventSequenceState::Denied);
                 return;
             }
@@ -662,7 +723,7 @@ impl OpticCanvas {
             match g.current_button() {
                 8 => obj.navigate(-1), // botão "anterior" do rato
                 9 => obj.navigate(1),  // botão "seguinte" do rato
-                b if b == gdk::BUTTON_PRIMARY && n_press == 2 && !obj.on_text(x, y) => {
+                b if b == gdk::BUTTON_PRIMARY && n_press == 2 && !obj.on_layer(x, y) => {
                     if obj.is_fit() {
                         obj.zoom_original(Some((x, y)));
                     } else {

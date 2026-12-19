@@ -1,4 +1,4 @@
-//! Janela principal: navegação na pasta, OCR e atalhos.
+//! Janela principal: navegação na pasta, OCR, editor (v2) e atalhos.
 //! Template em data/ui/window.blp → window.ui (GResource).
 
 use std::cell::{Cell, RefCell};
@@ -10,6 +10,8 @@ use adw::subclass::prelude::*;
 use gtk::{gdk, gio, glib};
 
 use crate::canvas::OpticCanvas;
+use crate::crop_overlay::CropOverlay;
+use crate::editor::{EditorPanel, STRAIGHTEN_STEP};
 use crate::folder::{list_images, sort_natural, IMAGE_SUFFIXES};
 use crate::loader::{ImageLoader, LoadResult};
 use crate::ocr::service::OcrService;
@@ -19,6 +21,8 @@ use crate::timing_enabled;
 
 const SPINNER_DELAY: Duration = Duration::from_millis(300);
 const LOADER_CACHE_SIZE: usize = 2;
+/// Passo das setas no editor, em pixels do ecrã.
+const NUDGE_PX: f64 = 10.0;
 
 mod imp {
     use super::*;
@@ -27,7 +31,11 @@ mod imp {
     #[template(resource = "/io/github/mr0xff/Optic/ui/window.ui")]
     pub struct OpticWindow {
         #[template_child]
+        pub header_stack: TemplateChild<gtk::Stack>,
+        #[template_child]
         pub window_title: TemplateChild<adw::WindowTitle>,
+        #[template_child]
+        pub editor_title: TemplateChild<adw::WindowTitle>,
         #[template_child]
         pub zoom_button: TemplateChild<gtk::Button>,
         #[template_child]
@@ -38,6 +46,10 @@ mod imp {
         pub canvas: TemplateChild<OpticCanvas>,
         #[template_child]
         pub ocr_overlay: TemplateChild<OcrOverlay>,
+        #[template_child]
+        pub crop_overlay: TemplateChild<CropOverlay>,
+        #[template_child]
+        pub editor_panel: TemplateChild<EditorPanel>,
         #[template_child]
         pub spinner: TemplateChild<gtk::Widget>,
         #[template_child]
@@ -72,6 +84,8 @@ mod imp {
         fn class_init(klass: &mut Self::Class) {
             OpticCanvas::ensure_type();
             OcrOverlay::ensure_type();
+            CropOverlay::ensure_type();
+            EditorPanel::ensure_type();
             klass.bind_template();
         }
 
@@ -120,8 +134,16 @@ impl OpticWindow {
             win.update_zoom_label();
         }));
         imp.canvas.connect_navigate(glib::clone!(#[weak(rename_to = win)] self, move |_, delta| {
-            win.step(delta as isize);
+            if !win.is_editing() {
+                win.step(delta as isize);
+            }
         }));
+        imp.crop_overlay.attach(&imp.canvas);
+        imp.editor_panel.attach(&imp.canvas, &imp.crop_overlay);
+        imp.editor_panel.connect_changed(glib::clone!(#[weak(rename_to = win)] self, move |_| {
+            win.update_edit_actions();
+        }));
+        self.setup_editor_keys();
 
         // Carregador: os resultados entram com prioridade HIGH_IDLE (100), antes do
         // redesenho (120), para a textura aparecer já no próximo frame.
@@ -143,6 +165,9 @@ impl OpticWindow {
             #[weak(rename_to = win)] self,
             #[upgrade_or] false,
             move |_, value, _, _| {
+                if win.is_editing() {
+                    return false;
+                }
                 let Ok(list) = value.get::<gdk::FileList>() else { return false };
                 match list.files().first() {
                     Some(file) => {
@@ -158,6 +183,7 @@ impl OpticWindow {
         self.update_navigation();
         self.update_zoom_label();
         self.update_text_actions();
+        self.update_edit_actions();
     }
 
     fn setup_actions(&self, app: &adw::Application) {
@@ -188,6 +214,24 @@ impl OpticWindow {
             simple("copy-all", Box::new(|w| w.copy(w.imp().ocr_overlay.all_text()))),
             simple("select-all", Box::new(|w| w.imp().ocr_overlay.select_all())),
             simple("clear-selection", Box::new(|w| w.imp().ocr_overlay.clear_selection())),
+            simple("escape", Box::new(|w| {
+                if w.is_editing() {
+                    w.close_editor(true);
+                } else {
+                    w.imp().ocr_overlay.clear_selection();
+                }
+            })),
+            simple("edit", Box::new(|w| w.open_editor())),
+            simple("edit-cancel", Box::new(|w| w.close_editor(true))),
+            simple("edit-undo", Box::new(|w| w.imp().editor_panel.undo())),
+            simple("edit-redo", Box::new(|w| w.imp().editor_panel.redo())),
+            simple("edit-reset", Box::new(|w| w.imp().editor_panel.reset())),
+            simple("edit-rotate-cw", Box::new(|w| w.imp().editor_panel.update(|e| e.rotate_cw()))),
+            simple("edit-rotate-ccw", Box::new(|w| w.imp().editor_panel.update(|e| e.rotate_ccw()))),
+            simple("edit-flip-h", Box::new(|w| w.imp().editor_panel.update(|e| e.flip_horizontal()))),
+            simple("edit-flip-v", Box::new(|w| w.imp().editor_panel.update(|e| e.flip_vertical()))),
+            simple("edit-straighten-less", Box::new(|w| w.imp().editor_panel.straighten_by(-STRAIGHTEN_STEP))),
+            simple("edit-straighten-more", Box::new(|w| w.imp().editor_panel.straighten_by(STRAIGHTEN_STEP))),
             gio::ActionEntry::builder("text-mode")
                 .state(false.to_variant())
                 .change_state(|win: &Self, action, value| {
@@ -213,7 +257,15 @@ impl OpticWindow {
         set_accels(app, "win.copy", &["<primary>c", "<primary>Insert"]);
         set_accels(app, "win.copy-all", &["<primary><shift>c"]);
         set_accels(app, "win.select-all", &["<primary>a"]);
-        set_accels(app, "win.clear-selection", &["Escape"]);
+        // Escape: cancela o editor ou limpa a seleção de texto.
+        set_accels(app, "win.escape", &["Escape"]);
+        set_accels(app, "win.edit", &["<primary>e"]);
+        set_accels(app, "win.edit-undo", &["<primary>z"]);
+        set_accels(app, "win.edit-redo", &["<primary><shift>z", "<primary>y"]);
+        set_accels(app, "win.edit-rotate-cw", &["<primary>r"]);
+        set_accels(app, "win.edit-rotate-ccw", &["<primary><shift>r"]);
+        set_accels(app, "win.edit-straighten-less", &["bracketleft"]);
+        set_accels(app, "win.edit-straighten-more", &["bracketright"]);
     }
 
     fn action(&self, name: &str) -> gio::SimpleAction {
@@ -311,12 +363,15 @@ impl OpticWindow {
             crate::mark("textura entregue à janela");
         }
         self.cancel_spinner();
+        // Outra imagem (abrir ficheiro): o editor fecha sem guardar.
+        self.close_editor(false);
         let Some(texture) = result.texture.as_ref() else {
             imp.canvas.set_texture(None, 1);
             imp.shown_image_id.set(0);
             self.set_ocr_busy(false);
             imp.error_page.set_description(Some(&glib::markup_escape_text(result.error.as_deref().unwrap_or(""))));
             imp.stack.set_visible_child_name("error");
+            self.update_edit_actions();
             return;
         };
         imp.canvas.set_texture(Some(texture), result.orientation);
@@ -324,6 +379,7 @@ impl OpticWindow {
         imp.ocr_overlay.set_boxes(&Default::default());
         imp.ocr_image_id.set(0);
         imp.stack.set_visible_child_name("image");
+        self.update_edit_actions();
         self.preload_neighbour();
         if self.text_mode_enabled() {
             self.request_ocr();
@@ -369,10 +425,12 @@ impl OpticWindow {
         let imp = self.imp();
         let len = imp.folder.borrow().len() as isize;
         let index = imp.index.get();
-        self.action("previous").set_enabled(index > 0);
-        self.action("next").set_enabled(index >= 0 && index < len - 1);
-        self.action("first").set_enabled(index > 0);
-        self.action("last").set_enabled(index >= 0 && index < len - 1);
+        // No editor não se muda de imagem: as setas movem o recorte.
+        let free = !self.is_editing();
+        self.action("previous").set_enabled(free && index > 0);
+        self.action("next").set_enabled(free && index >= 0 && index < len - 1);
+        self.action("first").set_enabled(free && index > 0);
+        self.action("last").set_enabled(free && index >= 0 && index < len - 1);
         if len > 1 {
             imp.window_title.set_subtitle(&format!("{} / {}", index + 1, len));
         } else {
@@ -560,6 +618,103 @@ impl OpticWindow {
         self.clipboard().set_text(&text);
         let words = text.split_whitespace().count();
         self.toast(&if words == 1 { "Copiada 1 palavra".to_string() } else { format!("Copiadas {words} palavras") });
+    }
+
+    // --- editor (v2) ----------------------------------------------------------
+
+    pub fn is_editing(&self) -> bool {
+        self.imp().editor_panel.is_open()
+    }
+
+    pub fn open_editor(&self) {
+        let imp = self.imp();
+        if self.is_editing() || imp.shown_image_id.get() == 0 || imp.canvas.texture().is_none() {
+            return;
+        }
+        let start_us = glib::monotonic_time();
+        // O modo texto desliga-se no editor.
+        if self.text_mode_enabled() {
+            self.action("text-mode").change_state(&false.to_variant());
+        }
+        imp.editor_panel.open();
+        imp.editor_title.set_subtitle(&imp.window_title.title());
+        imp.header_stack.set_visible_child_name("editor");
+        self.update_navigation();
+        self.update_edit_actions();
+        if timing_enabled() {
+            self.run_after_paint(move || {
+                eprintln!("optic: editor aberto em {:.1} ms", (glib::monotonic_time() - start_us) as f64 / 1000.0);
+            });
+        }
+    }
+
+    /// Fecha o editor; `restore` repõe a imagem como estava (cancelar).
+    pub fn close_editor(&self, restore: bool) {
+        let imp = self.imp();
+        if !self.is_editing() {
+            return;
+        }
+        imp.editor_panel.close(restore);
+        imp.header_stack.set_visible_child_name("viewer");
+        self.update_navigation();
+        self.update_edit_actions();
+    }
+
+    fn update_edit_actions(&self) {
+        let imp = self.imp();
+        let editing = self.is_editing();
+        let has_image = imp.shown_image_id.get() != 0 && imp.canvas.texture().is_some();
+        self.action("edit").set_enabled(has_image && !editing);
+        self.action("text-mode").set_enabled(!editing);
+        self.action("open").set_enabled(!editing);
+        for name in [
+            "edit-cancel", "edit-reset", "edit-rotate-cw", "edit-rotate-ccw", "edit-flip-h", "edit-flip-v",
+            "edit-straighten-less", "edit-straighten-more",
+        ] {
+            self.action(name).set_enabled(editing);
+        }
+        self.action("edit-undo").set_enabled(editing && imp.editor_panel.can_undo());
+        self.action("edit-redo").set_enabled(editing && imp.editor_panel.can_redo());
+    }
+
+    /// Setas no editor: movem o recorte; com Shift, redimensionam-no. Na fase de
+    /// captura, para os botões do painel não as usarem para mudar o foco; o
+    /// deslizador com foco continua a recebê-las.
+    fn setup_editor_keys(&self) {
+        let keys = gtk::EventControllerKey::new();
+        keys.set_propagation_phase(gtk::PropagationPhase::Capture);
+        keys.connect_key_pressed(glib::clone!(
+            #[weak(rename_to = win)] self,
+            #[upgrade_or] glib::Propagation::Proceed,
+            move |_, key, _, state| {
+                if !win.is_editing() {
+                    return glib::Propagation::Proceed;
+                }
+                let on_scale = gtk::prelude::GtkWindowExt::focus(&win)
+                    .is_some_and(|f| f.is::<gtk::Scale>() || f.ancestor(gtk::Scale::static_type()).is_some());
+                let (dx, dy) = match key {
+                    gdk::Key::Left | gdk::Key::KP_Left => (-NUDGE_PX, 0.0),
+                    gdk::Key::Right | gdk::Key::KP_Right => (NUDGE_PX, 0.0),
+                    gdk::Key::Up | gdk::Key::KP_Up => (0.0, -NUDGE_PX),
+                    gdk::Key::Down | gdk::Key::KP_Down => (0.0, NUDGE_PX),
+                    _ => return glib::Propagation::Proceed,
+                };
+                if on_scale || state.intersects(gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::ALT_MASK) {
+                    return glib::Propagation::Proceed;
+                }
+                win.imp().editor_panel.nudge(dx, dy, state.contains(gdk::ModifierType::SHIFT_MASK));
+                glib::Propagation::Stop
+            }
+        ));
+        self.add_controller(keys);
+    }
+
+    pub fn editor_panel(&self) -> EditorPanel {
+        self.imp().editor_panel.get()
+    }
+
+    pub fn crop_overlay(&self) -> CropOverlay {
+        self.imp().crop_overlay.get()
     }
 
     // --- utilitários -------------------------------------------------------
