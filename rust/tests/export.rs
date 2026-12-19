@@ -225,3 +225,79 @@ fn assert_no_temp_files(dir: &Path) {
         assert!(!name.ends_with(".tmp"), "temporário esquecido: {name}");
     }
 }
+
+/// Metadados inventados, como os de uma câmara.
+fn tag_camera_metadata(path: &Path) {
+    export::init_metadata();
+    let meta = rexiv2::Metadata::new_from_path(path).unwrap();
+    meta.set_tag_string("Exif.Image.Make", "Optic Teste").unwrap();
+    meta.set_tag_string("Exif.Photo.DateTimeOriginal", "2024:05:01 10:20:30").unwrap();
+    meta.set_tag_numeric("Exif.Photo.PixelXDimension", 1200).unwrap();
+    meta.set_tag_numeric("Exif.Photo.PixelYDimension", 1600).unwrap();
+    meta.set_gps_info(&rexiv2::GpsInfo { longitude: -9.5, latitude: 38.5, altitude: 10.0 }).unwrap();
+    meta.set_tag_string("Xmp.dc.title", "Aviso de teste").unwrap();
+    // Miniatura (ainda por editar): tem de desaparecer na cópia.
+    let thumb = Pixbuf::new(Colorspace::Rgb, false, 8, 16, 12).unwrap();
+    thumb.fill(0x336699ff);
+    meta.set_thumbnail_from_buffer(&thumb.save_to_bufferv("jpeg", &[]).unwrap());
+    meta.save_to_file(path).unwrap();
+}
+
+#[test]
+fn metadata_is_kept_with_new_orientation_and_size() {
+    let dir = temp_dir("metadados");
+    let src = dir.join("aviso.jpg");
+    std::fs::copy(fixture("aviso-exif6.jpg"), &src).unwrap();
+    tag_camera_metadata(&src);
+    assert_eq!(read_orientation(&src), 6);
+    let e = new_edit(&src).rotate_cw().with_crop(Rect::new(100.0, 200.0, 640.0, 480.0));
+    let saved = export::save(&src, &e, Target::Copy, &never()).unwrap();
+    let meta = rexiv2::Metadata::new_from_path(&saved).unwrap();
+    assert_eq!(meta.get_tag_string("Exif.Image.Make").unwrap(), "Optic Teste");
+    assert_eq!(meta.get_tag_string("Exif.Photo.DateTimeOriginal").unwrap(), "2024:05:01 10:20:30");
+    assert_eq!(meta.get_tag_string("Xmp.dc.title").unwrap(), "lang=\"x-default\" Aviso de teste");
+    let gps = meta.get_gps_info().unwrap();
+    assert!((gps.latitude - 38.5).abs() < 1e-6 && (gps.longitude + 9.5).abs() < 1e-6, "{gps:?}");
+    assert_eq!(meta.get_orientation(), rexiv2::Orientation::Normal);
+    assert_eq!(read_orientation(&saved), 1);
+    assert_eq!(meta.get_tag_numeric("Exif.Photo.PixelXDimension"), 640);
+    assert_eq!(meta.get_tag_numeric("Exif.Photo.PixelYDimension"), 480);
+    assert!(meta.get_thumbnail().is_none(), "a miniatura antiga ficou");
+    // A imagem continua a ser a editada.
+    let (_, w, h) = Pixbuf::file_info(&saved).unwrap();
+    assert_eq!((w, h), (640, 480));
+    assert_no_temp_files(&dir);
+}
+
+#[test]
+fn metadata_survives_replacing_a_png() {
+    let dir = temp_dir("metadados-png");
+    let src = dir.join("folha.png");
+    std::fs::copy(fixture("inclinado.png"), &src).unwrap();
+    std::fs::set_permissions(&src, std::fs::Permissions::from_mode(0o600)).unwrap();
+    export::init_metadata();
+    let meta = rexiv2::Metadata::new_from_path(&src).unwrap();
+    meta.set_tag_string("Exif.Photo.DateTimeOriginal", "2023:01:02 03:04:05").unwrap();
+    meta.save_to_file(&src).unwrap();
+    let e = new_edit(&src).rotate_ccw();
+    export::save(&src, &e, Target::Replace, &never()).unwrap();
+    let meta = rexiv2::Metadata::new_from_path(&src).unwrap();
+    assert_eq!(meta.get_tag_string("Exif.Photo.DateTimeOriginal").unwrap(), "2023:01:02 03:04:05");
+    let (_, w, h) = Pixbuf::file_info(&src).unwrap();
+    assert_eq!((w, h), (1000, 1800));
+    assert_eq!(std::fs::metadata(&src).unwrap().permissions().mode() & 0o777, 0o600);
+    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+}
+
+#[test]
+fn a_source_without_metadata_still_saves() {
+    let dir = temp_dir("sem-metadados");
+    let bmp = dir.join("icone.bmp");
+    let px = Pixbuf::new(Colorspace::Rgb, false, 8, 8, 6).unwrap();
+    px.fill(0x80c040ff);
+    px.savev(&bmp, "bmp", &[]).unwrap();
+    let saved = export::save(&bmp, &new_edit(&bmp).rotate_cw(), Target::Copy, &never()).unwrap();
+    assert_eq!(saved, dir.join("icone (editada).png"));
+    let (format, w, h) = Pixbuf::file_info(&saved).unwrap();
+    assert_eq!((format.name().unwrap().as_str(), w, h), ("png", 6, 8));
+}

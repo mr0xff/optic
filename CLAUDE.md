@@ -248,7 +248,7 @@ Mantêm-se as regras do Roadmap: cada fase fecha quando todos os critérios pass
 8. **Fase 8 — Exportação.** Guardar o resultado.
    - [x] "Guardar cópia" grava `nome (editada).ext` ao lado do original; "Substituir original" pede confirmação (`Adw.AlertDialog`) e é atómico (temporário + `fsync` + `rename`, mantém as permissões)
    - [x] JPEG (qualidade 92), PNG e WebP no formato de origem; outros formatos gravam PNG (substituir só para JPEG, PNG e WebP)
-   - [ ] Metadados preservados segundo a decisão em aberto, com orientação EXIF = 1 e dimensões atualizadas (por agora a cópia não leva EXIF: orientação 1 implícita, dimensões certas)
+   - [x] Metadados preservados segundo a decisão em aberto, com orientação EXIF = 1 e dimensões atualizadas (gexiv2: EXIF, XMP e IPTC copiados, sem a miniatura antiga; testado em JPEG e PNG)
    - [x] Testes com fixtures: tamanho do resultado e amostras de pixels para cada combinação, incluindo a fixture EXIF 6 (`rust/tests/export.rs`: as 16 combinações de rotação e espelhos com píxeis exatos, endireitar, alfa, nomes, substituição e cancelamento)
    - [x] Metas de exportação e de interface durante a exportação cumpridas (foto de 12 MP endireitada no i5-6500: ~0,9 s; zoom durante a exportação com 0–1 frames > 25 ms, o ruído do visualizador)
    - [x] Extra: `Ctrl+C` e o botão "Copiar" põem o resultado na área de transferência
@@ -262,7 +262,7 @@ Mantêm-se as regras do Roadmap: cada fase fecha quando todos os critérios pass
 | --- | --- | --- |
 | Substituir o original por engano | Perda de dados do utilizador | Cópia por omissão; confirmação ao substituir; escrita num temporário + `rename` |
 | Reencodificar JPEG perde qualidade | Rotações de 90° degradam a foto | Qualidade 92; avaliar `jpegtran` (sem perdas) para rotação/espelho/recorte alinhados a blocos de 8 px |
-| Metadados perdidos (data, câmara, GPS) | A cópia deixa de aparecer na data certa em galerias | `gexiv2` para copiar o EXIF, com orientação = 1 e novas dimensões (decisão em aberto) |
+| Metadados perdidos (data, câmara, GPS) | A cópia deixa de aparecer na data certa em galerias | `gexiv2` copia EXIF, XMP e IPTC, com orientação = 1, novas dimensões e sem a miniatura antiga |
 | Endireitar desfoca | Resultado pior do que o original | Reamostrar só quando o ângulo ≠ 0, com o filtro `BEST` do cairo |
 | Imagens muito grandes (> 40 MP) | Memória do exportador | Superfície cairo só do tamanho do recorte; avisar acima de um limite |
 | Pré-visualização e exportação divergem | O ficheiro gravado não é o que se viu | A mesma matriz de `edit.rs` serve o canvas e o exportador; teste que compara as duas |
@@ -270,7 +270,7 @@ Mantêm-se as regras do Roadmap: cada fase fecha quando todos os critérios pass
 **Decisões em aberto (v2)**
 
 - [x] Implementação Python: removida depois da Fase 6 (tag `prototipo-python`); a v2 é só em Rust
-- [ ] Metadados ao guardar: preservar com `gexiv2` (recomendado; acrescenta `libgexiv2-2` às dependências) ou descartar
+- [x] Metadados ao guardar: preservados com `gexiv2` (crate `rexiv2`; `libgexiv2-dev` no build, `libgexiv2-2` no pacote)
 - [ ] Rotação sem perdas com `jpegtran` (`libjpeg-turbo-progs`) quando só há rotação/espelho/recorte alinhado
 - [ ] Remover objetos: fica para uma v3 com um modelo de *inpainting* local (ex.: LaMa em ONNX), sujeito à licença e ao tamanho do modelo
 
@@ -301,7 +301,7 @@ Tudo vem dos repositórios do Debian:
 
 ```bash
 sudo apt update && sudo apt install -y \
-  cargo rustc libgtk-4-dev libadwaita-1-dev \
+  cargo rustc libgtk-4-dev libadwaita-1-dev libgexiv2-dev \
   blueprint-compiler meson ninja-build \
   tesseract-ocr tesseract-ocr-por tesseract-ocr-eng \
   desktop-file-utils appstream gettext
