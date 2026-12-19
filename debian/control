@@ -22,7 +22,6 @@ Depends:
  gir1.2-gtk-4.0,
  gir1.2-adw-1,
 Recommends:
- python3-pytesseract,
  tesseract-ocr,
  tesseract-ocr-por,
  tesseract-ocr-eng,

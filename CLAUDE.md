@@ -27,12 +27,14 @@ Toda a aplicação assenta nas mesmas bibliotecas C nas duas fases, para que a m
 | Interface | GTK4 + Libadwaita via PyGObject | `gtk4` + `libadwaita` (gtk4-rs) | Visual GNOME nativo, gestos de touchpad (pinça, deslizar) |
 | Definição de UI | Blueprint `.blp` → `.ui` | Os mesmos `.ui`, embutidos via GResource | Ficheiros reutilizados sem alterações |
 | Carregamento de imagem | `Gdk.Texture` numa thread de trabalho (ver regra 1) | `gdk::Texture`, ou `glycin` para decodificação isolada | Orientação EXIF tem de ser aplicada à parte (ver riscos) |
-| OCR — opção A | Tesseract via `pytesseract` (`image_to_data`) | Crates `tesseract` ou `leptess` | Devolve caixas por palavra, com linha e bloco; empacotado no Debian |
+| OCR — opção A | Binário `tesseract` com saída TSV (`subprocess`) | Crates `tesseract` ou `leptess` | Devolve caixas por palavra, com linha e bloco; empacotado no Debian |
 | OCR — opção B | RapidOCR via pacote `rapidocr` + `onnxruntime` | `ort` + pré/pós-processamento próprio | Melhor em fotos; devolve caixas por **linha**, não por palavra |
 | Build | Meson | Meson a chamar o Cargo | Padrão GNOME; compila Blueprint, GResource, `.desktop` e metainfo |
 | Empacotamento | `.deb` via `dpkg-buildpackage` (debhelper + Meson) | O mesmo; `cargo-deb` só se se abandonar o Meson | Flatpak como alvo secundário |
 
 O pacote Python `rapidocr-onnxruntime` está a ser descontinuado a favor de `rapidocr`, que já não instala o ONNX Runtime automaticamente ([documentação RapidOCR](https://rapidai.github.io/RapidOCRDocs/main/install_usage/rapidocr/install.md)). Recomendação: começar com Tesseract (está no Debian, dá caixas por palavra) e manter RapidOCR como segundo motor atrás da mesma interface.
+
+O `python3-pytesseract` não existe no Debian 13. Também não faz falta: o `pytesseract` limita-se a chamar o binário `tesseract` e importa o Pillow, o que contraria a regra 1. O motor chama diretamente `tesseract <imagem> stdout -l <idiomas> tsv`, que devolve as mesmas colunas de `image_to_data` (`block_num`, `par_num`, `line_num`, `word_num`, `conf`).
 
 Versões de referência no Debian 13 (trixie): GTK 4.18 e Libadwaita 1.7 ([gtk4](https://packages.debian.org/de/trixie/libgtk-4-dev), [libadwaita](https://packages.debian.org/tr/source/trixie/libadwaita-1)). Não usar APIs mais recentes do que estas sem verificar primeiro.
 
@@ -84,7 +86,7 @@ Equivalente em Rust: `struct TextBox { text: String, x: f32, y: f32, w: f32, h: 
 Regras do contrato:
 
 - A ordem da lista é a ordem de leitura; a seleção e a cópia dependem dela.
-- Com Tesseract, `block`, `line` e `word` vêm diretamente de `image_to_data` (`block_num`, `line_num`, `word_num`).
+- Com Tesseract, `block`, `line` e `word` vêm diretamente da saída TSV (`block_num`, `line_num`, `word_num`).
 - Palavras com `confidence` abaixo de 0,4 são descartadas pelo motor, não pela interface.
 - O pedido leva `(image_id, caminho)`; a resposta repete o `image_id` para a janela ignorar resultados obsoletos.
 
@@ -96,7 +98,7 @@ Cada regra existe para que o código Python tenha um equivalente direto em gtk4-
 2. **O canvas é um widget próprio, não um `Gtk.Picture`.** `Gtk.Picture` só escala para caber; não faz zoom nem arrasto. Criar `OpticCanvas(Gtk.Widget)` que desenha a textura em `do_snapshot()` com uma matriz de transformação (escala + deslocamento). Em Rust é um `glib::subclass` com o mesmo método.
 3. **Uma única fonte de verdade para coordenadas.** O canvas expõe `image_to_widget()` e `widget_to_image()`. O overlay OCR usa só estas funções; nunca recalcula o zoom por conta própria. É isto que garante que os retângulos acompanham o zoom e o redimensionamento.
 4. **Motor de OCR isolado atrás de uma interface.** O resto da aplicação só conhece `OcrEngine.recognize(caminho) -> list[TextBox]` (ver contrato abaixo). Tesseract ou RapidOCR ficam em módulos separados que implementam essa interface.
-5. **Arranque em duas fases.** A imagem aparece primeiro; o módulo de OCR nem sequer é importado até o primeiro frame estar desenhado ou o utilizador ativar o modo texto. Em Python, importar `pytesseract`/`onnxruntime` no topo do ficheiro anula a meta de arranque.
+5. **Arranque em duas fases.** A imagem aparece primeiro; o módulo de OCR nem sequer é importado até o primeiro frame estar desenhado ou o utilizador ativar o modo texto. Em Python, importar o motor de OCR ou o `onnxruntime` no topo do ficheiro anula a meta de arranque.
 6. **Threads com regras claras.** O trabalho pesado corre em `threading.Thread` (Rust: `gio::spawn_blocking` ou `std::thread`); só a thread principal toca em widgets. Cada pedido de OCR leva um identificador de imagem, e resultados de uma imagem que já não está aberta são descartados.
 7. **Estado em objetos simples.** Usar `dataclasses` imutáveis para `TextBox` e para o estado do visualizador. Mapeiam diretamente para `struct` em Rust.
 
@@ -147,10 +149,10 @@ Os `tests/fixtures` servem as duas fases: o mesmo conjunto de imagens e de resul
 Cada fase só fecha quando todos os critérios de conclusão passam; a seguinte começa numa branch nova.
 
 1. **Fase 1 — Visualizador base (Python).** Janela Libadwaita que abre a imagem passada por argumento, com zoom e navegação na pasta.
-   - [ ] `optic foto.jpg` mostra a imagem com a orientação EXIF correta
+   - [x] `optic foto.jpg` mostra a imagem com a orientação EXIF correta
    - [ ] Zoom por roda + Ctrl, pinça no touchpad, teclas `+`/`-`/`0`; arrasto quando a imagem excede a janela
    - [ ] Setas e deslizar mudam para a imagem anterior/seguinte, ordenadas por nome natural
-   - [ ] Tempo até ao primeiro frame medido e registado no README
+   - [x] Tempo até ao primeiro frame medido e registado no README
 2. **Fase 2 — Deteção e desenho (Python).** OCR em segundo plano e caixas desenhadas por cima da imagem.
    - [ ] Botão e atalho (`Ctrl+T`) ativam o modo texto; o OCR só é carregado nesse momento ou após o primeiro frame
    - [ ] Caixas alinhadas com o texto em qualquer nível de zoom e tamanho de janela
@@ -202,7 +204,7 @@ Fases 1–3 (Python) — tudo vem dos repositórios do Debian, sem `pip`:
 sudo apt update && sudo apt install -y \
   python3-gi python3-gi-cairo gir1.2-gtk-4.0 gir1.2-adw-1 \
   blueprint-compiler meson ninja-build \
-  tesseract-ocr tesseract-ocr-por tesseract-ocr-eng python3-pytesseract \
+  tesseract-ocr tesseract-ocr-por tesseract-ocr-eng \
   desktop-file-utils appstream gettext
 ```
 
