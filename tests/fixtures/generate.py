@@ -2,9 +2,8 @@
 """Gera as fixtures de OCR (imagem + .json com as palavras esperadas).
 
 Só precisa de python3-cairo e de GdkPixbuf (para gravar JPEG com EXIF).
-As imagens geradas ficam no repositório, para que os testes Python e Rust
-usem exatamente os mesmos ficheiros: só é preciso voltar a correr isto se
-o texto ou o formato das fixtures mudar.
+As imagens geradas ficam no repositório (usadas por rust/tests/fixtures.rs):
+só é preciso voltar a correr isto se o texto ou o formato das fixtures mudar.
 
     python3 tests/fixtures/generate.py
 """

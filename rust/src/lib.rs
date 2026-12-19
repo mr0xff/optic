@@ -1,8 +1,8 @@
-//! Optic em Rust (Fase 4): porta módulo a módulo da implementação Python em `src/`.
+//! Optic: visualizador de imagens GTK4/Libadwaita com seleção de texto por OCR.
 //!
-//! Os módulos sem GTK (`exif`, `folder`, `selection`, `ocr`) espelham os
-//! ficheiros Python com o mesmo nome e têm os mesmos testes. Os widgets
-//! (`canvas`, `ocr_overlay`, `window`) usam os mesmos `.ui` do GResource.
+//! Os módulos sem GTK (`exif`, `folder`, `selection`, `ocr`, `edit`) têm a lógica
+//! pura e os testes unitários. Os widgets (`canvas`, `ocr_overlay`, `window`)
+//! usam os `.ui` do GResource (data/ui/*.blp).
 //! `edit` (v2) é o modelo de edição puro: rotação, espelho, endireitar e recorte.
 
 pub mod canvas;

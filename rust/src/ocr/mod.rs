@@ -1,4 +1,4 @@
-//! Porta de src/ocr/engine.py: contrato TextBox e trait OcrEngine.
+//! Contrato TextBox e trait OcrEngine.
 
 pub mod image;
 pub mod service;

@@ -1,5 +1,5 @@
-//! Porta de src/window.py: janela principal, navegação na pasta, OCR e atalhos.
-//! Usa o mesmo template (data/ui/window.blp → window.ui) da versão Python.
+//! Janela principal: navegação na pasta, OCR e atalhos.
+//! Template em data/ui/window.blp → window.ui (GResource).
 
 use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};

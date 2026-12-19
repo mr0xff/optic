@@ -6,28 +6,18 @@ project(
 )
 
 gnome = import('gnome')
-python = import('python')
 
-# ID da aplicação: decisão em aberto (ver CLAUDE.md). Se mudar, atualizar também
-# o prefixo em data/optic.gresource.xml, o nome e o id de data/*.gschema.xml
-# e o caminho do template em src/window.py.
+# Se o ID mudar, atualizar também o prefixo em data/optic.gresource.xml, o nome
+# e o id de data/*.gschema.xml e o caminho do template em rust/src/window.rs.
 application_id = 'io.github.mr0xff.Optic'
 
 prefix = get_option('prefix')
-bindir = prefix / get_option('bindir')
 datadir = prefix / get_option('datadir')
 localedir = prefix / get_option('localedir')
 pkgdatadir = datadir / meson.project_name()
 
 subdir('data')
-
-if get_option('impl') == 'python'
-  subdir('src')
-else
-  subdir('rust')
-endif
-
-subdir('tests')
+subdir('rust')
 
 gnome.post_install(
   glib_compile_schemas: true,

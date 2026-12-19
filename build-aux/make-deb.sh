@@ -11,7 +11,7 @@ upstream=${version%-*}
 
 rm -rf "$out"
 mkdir -p "$out"
-meson setup "$out/dist-build" "$src" -Dimpl=rust > /dev/null
+meson setup "$out/dist-build" "$src" > /dev/null
 meson dist -C "$out/dist-build" --no-tests --formats xztar
 cp "$out/dist-build/meson-dist/optic-$upstream.tar.xz" "$out/optic_$upstream.orig.tar.xz"
 tar -C "$out" -xf "$out/optic_$upstream.orig.tar.xz"

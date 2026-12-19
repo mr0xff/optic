@@ -1,8 +1,8 @@
 # Fixtures de OCR
 
-Imagens com texto conhecido e o resultado esperado, usadas pelos testes Python e Rust.
-São geradas por [generate.py](generate.py) (`python3 tests/fixtures/generate.py`) e ficam no
-repositório, para que as duas implementações testem exatamente os mesmos ficheiros.
+Imagens com texto conhecido e o resultado esperado, usadas por `rust/tests/fixtures.rs`.
+São geradas por [generate.py](generate.py) (`python3 tests/fixtures/generate.py`, precisa de
+`python3-cairo` e `gir1.2-gdkpixbuf-2.0`) e ficam no repositório: só é preciso voltar a gerá-las se o texto ou o formato mudar.
 
 Cada caso é um `nome.json` que aponta para a imagem:
 

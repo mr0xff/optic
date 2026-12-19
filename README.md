@@ -1,29 +1,22 @@
 # Optic
 
 Visualizador de imagens GTK4/Libadwaita para Debian que abre fotos instantaneamente e
-permite selecionar e copiar o texto contido nelas. Protótipo em Python (PyGObject),
-a portar para Rust (gtk4-rs). O guia completo de desenvolvimento está em [CLAUDE.md](CLAUDE.md).
+permite selecionar e copiar o texto contido nelas, escrito em Rust (gtk4-rs). O guia completo
+de desenvolvimento está em [CLAUDE.md](CLAUDE.md). O protótipo em Python (PyGObject) das Fases 1–3
+foi removido; está na tag `prototipo-python`.
 
 ## Compilar e executar (Debian 13)
 
 Instalar as dependências listadas em CLAUDE.md → *Ambiente de desenvolvimento no Debian*, e depois:
 
 ```bash
-meson setup build --prefix="$PWD/_install"
+meson setup build --buildtype=release --prefix="$PWD/_install"
 meson install -C build
+meson test -C build               # `cargo test` (inclui tests/fixtures) e validação de .desktop, metainfo e GSettings
 OPTIC_DEBUG_TIMING=1 _install/bin/optic foto.jpg
 ```
 
-`meson test -C build` corre os testes do visualizador e do motor OCR e valida `.desktop`, metainfo e GSettings.
 Os resultados do OCR ficam em cache em `~/.cache/optic/ocr/` (chave: caminho, mtime, tamanho, motor e idiomas).
-Implementação Rust (Fase 4), com os mesmos `.ui`, GSettings e cache de OCR:
-
-```bash
-meson setup build-rust -Dimpl=rust --buildtype=release --prefix="$PWD/_install-rust"
-meson install -C build-rust
-meson test -C build-rust          # inclui `cargo test` contra tests/fixtures
-OPTIC_DEBUG_TIMING=1 _install-rust/bin/optic foto.jpg
-```
 
 Para verificar a interface sem rato nem ecrã à frente, `rust/examples/harness.rs` arranca a janela dentro
 do processo e executa ações (capturas, zoom, seleção, área de transferência e, na v2, edições como
@@ -31,9 +24,9 @@ do processo e executa ações (capturas, zoom, seleção, área de transferênci
 
 ## Pacote Debian
 
-O pacote usa a implementação Rust e compila sem rede a partir do tarball de `meson dist`, que inclui
+O pacote compila sem rede a partir do tarball de `meson dist`, que inclui
 as crates em `rust/vendor` (`build-aux/dist-vendor.sh`). Requer `debhelper devscripts lintian` além
-das dependências da Fase 4.
+das dependências de compilação.
 
 ```bash
 build-aux/make-deb.sh            # parte do último commit; resultado em _deb/
@@ -47,10 +40,9 @@ O script corre `dpkg-buildpackage -us -uc` sobre o tarball e falha se o `lintian
 
 | Pasta | Conteúdo |
 | --- | --- |
-| `data/` | Blueprint, GResource, `.desktop`, metainfo, GSettings e ícone (partilhado pelas duas implementações) |
-| `src/` | Implementação Python (Fases 1–3) |
-| `rust/` | Implementação Rust (Fase 4) |
-| `tests/` | Testes do motor OCR e fixtures partilhadas |
+| `data/` | Blueprint, GResource, `.desktop`, metainfo, GSettings, ícone e página de manual |
+| `rust/` | Código da aplicação (Cargo), testes unitários, `tests/fixtures.rs` e `examples/harness.rs` |
+| `tests/fixtures/` | Imagens com texto conhecido e resultados esperados do OCR |
 | `build-aux/` | Scripts de `meson dist` (crates vendorizadas) e de geração do `.deb` |
 | `debian/` | Empacotamento (Fase 5) |
 
@@ -74,6 +66,8 @@ Medidas com `OPTIC_DEBUG_TIMING=1 _install/bin/optic foto.jpg` (média de 5 arra
 A foto é um JPEG de 4000×3000 (12 MP) gerado para teste. RSS lido em `/proc/<pid>/status`
 com uma imagem aberta e a seguinte já pré-carregada.
 
+### Protótipo Python (histórico, tag `prototipo-python`)
+
 | Meta | Alvo Python | Resultado | Hardware | Data |
 | --- | --- | --- | --- | --- |
 | Primeiro frame visível | ≤ 400 ms | ~355 ms | Intel i5-6500, HD Graphics 530, 16 GB, Debian 13 | 2026-12-19 |
@@ -89,7 +83,7 @@ O peso do arranque do Python confirma que os 150 ms só são realistas na Fase 4
 
 ### Rust (Fase 4)
 
-Mesmo método, binário `_install-rust/bin/optic` compilado em `release`.
+Mesmo método, binário compilado em `release`.
 
 | Meta | Alvo Rust | Resultado | Hardware | Data |
 | --- | --- | --- | --- | --- |

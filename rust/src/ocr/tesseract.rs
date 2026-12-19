@@ -1,4 +1,4 @@
-//! Porta de src/ocr/tesseract.py: chama o binário `tesseract` com saída TSV.
+//! Motor Tesseract: chama o binário `tesseract` com saída TSV.
 
 use std::collections::HashMap;
 use std::io::Write;

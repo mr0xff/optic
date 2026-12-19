@@ -1,4 +1,4 @@
-//! Optic em Rust (Fase 4): ponto de entrada, porta de src/main.py e src/optic.in.
+//! Ponto de entrada: Adw.Application, recursos e medição do arranque.
 
 use std::path::PathBuf;
 

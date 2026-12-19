@@ -1,4 +1,4 @@
-//! Porta de src/ocr/image.py: imagem orientada (EXIF) e limitada a 40 MP para o OCR.
+//! Imagem orientada (EXIF) e limitada a 40 MP para o OCR.
 
 use std::path::{Path, PathBuf};
 

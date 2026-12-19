@@ -1,4 +1,4 @@
-//! Porta de src/loader.py: decodifica numa thread de trabalho (regras 1 e 6).
+//! Carregador de imagens: decodifica numa thread de trabalho (regras 1 e 6).
 //!
 //! Uma única thread atende dois lugares, o pedido da imagem atual e um
 //! pré-carregamento; um pedido novo substitui o anterior do mesmo lugar e a

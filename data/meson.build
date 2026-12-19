@@ -1,4 +1,4 @@
-# Blueprint → .ui (os mesmos .ui servem Python e Rust)
+# Blueprint → .ui, embutidos no GResource
 # Saídas explícitas (e não `output: '.'`) para o Ninja recompilar quando um .blp muda.
 blueprints = custom_target(
   'blueprints',

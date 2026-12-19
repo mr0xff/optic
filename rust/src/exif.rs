@@ -1,4 +1,4 @@
-//! Porta de src/exif.py: orientação EXIF lida do cabeçalho, sem decodificar a imagem.
+//! Orientação EXIF lida do cabeçalho, sem decodificar a imagem.
 
 use std::fs::File;
 use std::io::Read;
@@ -174,7 +174,7 @@ pub enum Op {
 }
 
 /// Operações (exteriores → interiores) que levam a textura crua w×h para a
-/// imagem orientada. Iguais às de src/canvas.py.
+/// imagem orientada.
 pub fn orientation_ops(orientation: u8, w: f32, h: f32) -> Vec<Op> {
     use Op::*;
     match orientation {

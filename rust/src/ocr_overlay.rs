@@ -1,4 +1,4 @@
-//! Porta de src/ocr_overlay.py: caixas de texto, seleção e cópia (Fases 2–3).
+//! OcrOverlay: caixas de texto, seleção e cópia (Fases 2–3).
 //!
 //! Converte coordenadas só através do canvas (regra 3). O overlay não recebe
 //! eventos: os controladores de seleção vivem no canvas, que lhes cede o
