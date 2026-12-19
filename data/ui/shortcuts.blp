@@ -69,6 +69,35 @@ ShortcutsWindow help_overlay {
     }
 
     ShortcutsGroup {
+      title: C_("shortcut window", "Editar");
+
+      ShortcutsShortcut {
+        title: C_("shortcut window", "Rodar para a direita e guardar");
+        accelerator: "<Primary>r";
+      }
+
+      ShortcutsShortcut {
+        title: C_("shortcut window", "Rodar para a esquerda e guardar");
+        accelerator: "<Primary><Shift>r";
+      }
+
+      ShortcutsShortcut {
+        title: C_("shortcut window", "Abrir o editor");
+        accelerator: "<Primary>e";
+      }
+
+      ShortcutsShortcut {
+        title: C_("shortcut window", "Guardar cópia (no editor)");
+        accelerator: "<Primary>s";
+      }
+
+      ShortcutsShortcut {
+        title: C_("shortcut window", "Anular / refazer (no editor)");
+        accelerator: "<Primary>z <Primary><Shift>z";
+      }
+    }
+
+    ShortcutsGroup {
       title: C_("shortcut window", "Texto");
 
       ShortcutsShortcut {

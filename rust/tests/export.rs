@@ -301,3 +301,93 @@ fn a_source_without_metadata_still_saves() {
     let (format, w, h) = Pixbuf::file_info(&saved).unwrap();
     assert_eq!((format.name().unwrap().as_str(), w, h), ("png", 6, 8));
 }
+
+// --- rodar e guardar (Ctrl+R no visualizador) ----------------------------------
+
+#[test]
+fn rotated_orientation_matches_the_geometry() {
+    use optic::exif::orient_point;
+    let (w, h) = (40.0, 30.0);
+    for o in 1..=8u8 {
+        let (x, y) = (7.0, 3.0);
+        let (px, py) = orient_point(o, w, h, x, y);
+        let (ow, oh) = oriented_size(w, h, o);
+        // Rodar a imagem mostrada 90° no sentido horário: (x, y) → (H − y, x).
+        let cw = export::rotate_orientation(o, true);
+        assert_eq!(orient_point(cw, w, h, x, y), (oh - py, px), "cw de {o}");
+        let ccw = export::rotate_orientation(o, false);
+        assert_eq!(orient_point(ccw, w, h, x, y), (py, ow - px), "ccw de {o}");
+        assert_eq!(export::rotate_orientation(cw, false), o);
+    }
+}
+
+#[test]
+fn rotating_a_jpeg_only_changes_its_orientation() {
+    let dir = temp_dir("rodar-jpeg");
+    let src = dir.join("aviso.jpg");
+    std::fs::copy(fixture("aviso-exif6.jpg"), &src).unwrap();
+    std::fs::set_permissions(&src, std::fs::Permissions::from_mode(0o640)).unwrap();
+    export::init_metadata();
+    let meta = rexiv2::Metadata::new_from_path(&src).unwrap();
+    meta.set_tag_string("Exif.Photo.DateTimeOriginal", "2024:05:01 10:20:30").unwrap();
+    meta.save_to_file(&src).unwrap();
+    let pixels = Pixbuf::from_file(&src).unwrap().read_pixel_bytes();
+
+    assert_eq!(export::rotate_file(&src, true, &never()), Ok(export::Rotated::Orientation(3)));
+    assert_eq!(read_orientation(&src), 3);
+    // Sem perdas: os píxeis gravados são os mesmos; os metadados ficam.
+    assert_eq!(Pixbuf::from_file(&src).unwrap().read_pixel_bytes(), pixels);
+    let meta = rexiv2::Metadata::new_from_path(&src).unwrap();
+    assert_eq!(meta.get_tag_string("Exif.Photo.DateTimeOriginal").unwrap(), "2024:05:01 10:20:30");
+    assert_eq!(std::fs::metadata(&src).unwrap().permissions().mode() & 0o777, 0o640);
+    // Quatro vezes para a direita voltam ao início; para a esquerda desfaz.
+    for _ in 0..3 {
+        export::rotate_file(&src, true, &never()).unwrap();
+    }
+    assert_eq!(read_orientation(&src), 6);
+    assert_eq!(export::rotate_file(&src, false, &never()), Ok(export::Rotated::Orientation(1)));
+    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+}
+
+#[test]
+fn rotating_a_jpeg_without_exif_adds_the_orientation() {
+    let dir = temp_dir("rodar-sem-exif");
+    let src = dir.join("foto.jpg");
+    let px = Pixbuf::new(Colorspace::Rgb, false, 8, 64, 48).unwrap();
+    px.fill(0x4080c0ff);
+    px.savev(&src, "jpeg", &[("quality", "90")]).unwrap();
+    assert_eq!(read_orientation(&src), 1);
+    assert_eq!(export::rotate_file(&src, true, &never()), Ok(export::Rotated::Orientation(6)));
+    assert_eq!(read_orientation(&src), 6);
+}
+
+#[test]
+fn rotating_a_png_rotates_its_pixels() {
+    let dir = temp_dir("rodar-png");
+    let src = dir.join("folha.png");
+    std::fs::copy(fixture("inclinado.png"), &src).unwrap();
+    let old = Pixbuf::from_file(&src).unwrap();
+    let (w, h) = (old.width(), old.height());
+    assert_eq!(export::rotate_file(&src, true, &never()), Ok(export::Rotated::Pixels));
+    let new = Pixbuf::from_file(&src).unwrap();
+    assert_eq!((new.width(), new.height()), (h, w));
+    let px = |p: &Pixbuf, x: i32, y: i32| {
+        let i = (y * p.rowstride() + x * p.n_channels()) as usize;
+        p.read_pixel_bytes()[i..i + 3].to_vec()
+    };
+    // Rodar 90° no sentido horário: o píxel (x, y) vai para (h − 1 − y, x).
+    for (x, y) in [(0, 0), (w - 1, 0), (300, 270), (900, 500), (w - 1, h - 1)] {
+        assert_eq!(px(&new, h - 1 - y, x), px(&old, x, y), "({x},{y})");
+    }
+    assert_no_temp_files(&dir);
+}
+
+#[test]
+fn other_formats_cannot_be_rotated_in_place() {
+    let dir = temp_dir("rodar-bmp");
+    let bmp = dir.join("icone.bmp");
+    Pixbuf::new(Colorspace::Rgb, false, 8, 8, 6).unwrap().savev(&bmp, "bmp", &[]).unwrap();
+    let before = std::fs::read(&bmp).unwrap();
+    assert!(matches!(export::rotate_file(&bmp, true, &never()), Err(ExportError::Failed(_))));
+    assert_eq!(std::fs::read(&bmp).unwrap(), before);
+}

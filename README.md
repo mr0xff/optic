@@ -23,6 +23,8 @@ e os parágrafos.
 **Recorta, roda e endireita.** `Ctrl+E` abre o editor: rodar 90°, espelhar, endireitar até ±45°,
 recortar à mão ou numa proporção fixa, anular e refazer. O original só muda quando o utilizador o
 pede; por omissão o Optic grava uma cópia ao lado (`nome (editada).jpg`) com os metadados preservados.
+Fora do editor, `Ctrl+R` roda a foto para a direita e guarda-a logo (`Ctrl+Shift+R` para a esquerda);
+num JPEG muda só a orientação EXIF, sem perder qualidade.
 
 ![Editor: a foto de um pôr do sol endireitada 4° e recortada em 16:9](data/screenshots/editor.png)
 
@@ -100,6 +102,8 @@ Para publicar uma versão:
 | Mover a imagem ampliada | — | Arrastar; roda (com `Shift` na horizontal) |
 | Abrir | `Ctrl+O` | Arrastar um ficheiro para a janela |
 | Mudar o nome (a extensão fica igual) | `F2`; `Enter` confirma, `Esc` cancela | Clicar no nome do ficheiro na barra superior |
+| Rodar 90° e guardar (direita / esquerda) | `Ctrl+R` / `Ctrl+Shift+R` | — |
+| Editar (recortar, rodar, endireitar) | `Ctrl+E`; no editor, `Ctrl+S` guarda uma cópia e `Esc` cancela | Botão "Editar" na barra superior |
 | Modo texto (reconhecer e mostrar o texto) | `Ctrl+T` | Botão na barra superior |
 | Selecionar texto (modo texto) | `Ctrl+A` tudo; `Esc` limpa | Arrastar sobre as palavras; duplo clique = palavra, triplo = linha; `Shift`+clique estende |
 | Copiar texto | `Ctrl+C` seleção; `Ctrl+Shift+C` tudo | Botão direito (ou toque longo): Copiar, Copiar tudo, Selecionar tudo |

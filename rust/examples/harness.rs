@@ -12,6 +12,7 @@
 //!        nudge:dx:dy[:shift], straighten:graus (deslizador), actions:a,b,c (ativas e atalhos),
 //!        export:clip|copy|replace (v2 Fase 8, sem diálogo), exported (espera), clipimg, ls:pasta,
 //!        rename (abre o campo do nome), name:<texto>, enter, blur, clickout (clique fora do campo),
+//!        rotate-cw / rotate-ccw (Ctrl+R / Ctrl+Shift+R), rotated (espera pela gravação),
 //!        ou o nome de uma ação da janela (next, zoom-in, text-mode, copy, ...).
 //! Requer OPTIC_PKGDATADIR com optic.gresource.
 
@@ -117,6 +118,17 @@ fn main() -> glib::ExitCode {
                 let act = actions[i].as_str();
                 let canvas = win.canvas();
                 let overlay = win.ocr_overlay();
+                // "rotated" repete-se até a foto rodada estar gravada.
+                if act == "rotated" {
+                    if win.is_rotating() {
+                        return glib::ControlFlow::Continue;
+                    }
+                    let path = win.current_path().unwrap();
+                    let (_, w, h) = gtk::gdk_pixbuf::Pixbuf::file_info(&path).unwrap();
+                    println!("rotated ficheiro={w}x{h} orientação={} ecrã={:?}", optic::exif::read_orientation(&path), win.canvas().image_size());
+                    index.set(i + 1);
+                    return glib::ControlFlow::Continue;
+                }
                 // "exported" repete-se até a exportação acabar.
                 if act == "exported" {
                     if win.is_exporting() {

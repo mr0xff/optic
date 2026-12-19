@@ -107,6 +107,10 @@ mod imp {
         pub export_cancel: RefCell<Option<Arc<AtomicBool>>>,
         /// O nome do ficheiro está a ser editado no título.
         pub renaming: Cell<bool>,
+        /// Rodar e gravar (Ctrl+R fora do editor): um ficheiro a ser gravado e as
+        /// rotações ainda por fazer (+1 por quarto de volta à direita, −1 à esquerda).
+        pub rotating: Cell<bool>,
+        pub rotate_queue: Cell<i32>,
     }
 
     #[glib::object_subclass]
@@ -277,6 +281,9 @@ impl OpticWindow {
             simple("edit-undo", Box::new(|w| w.imp().editor_panel.undo())),
             simple("edit-redo", Box::new(|w| w.imp().editor_panel.redo())),
             simple("edit-reset", Box::new(|w| w.imp().editor_panel.reset())),
+            // Ctrl+R / Ctrl+Shift+R: no editor roda a edição; fora dele roda a foto e grava-a.
+            simple("rotate-cw", Box::new(|w| w.rotate(true))),
+            simple("rotate-ccw", Box::new(|w| w.rotate(false))),
             simple("edit-rotate-cw", Box::new(|w| w.imp().editor_panel.update(|e| e.rotate_cw()))),
             simple("edit-rotate-ccw", Box::new(|w| w.imp().editor_panel.update(|e| e.rotate_ccw()))),
             simple("edit-flip-h", Box::new(|w| w.imp().editor_panel.update(|e| e.flip_horizontal()))),
@@ -315,8 +322,8 @@ impl OpticWindow {
         set_accels(app, "win.edit-save-copy", &["<primary>s"]);
         set_accels(app, "win.edit-undo", &["<primary>z"]);
         set_accels(app, "win.edit-redo", &["<primary><shift>z", "<primary>y"]);
-        set_accels(app, "win.edit-rotate-cw", &["<primary>r"]);
-        set_accels(app, "win.edit-rotate-ccw", &["<primary><shift>r"]);
+        set_accels(app, "win.rotate-cw", &["<primary>r"]);
+        set_accels(app, "win.rotate-ccw", &["<primary><shift>r"]);
         set_accels(app, "win.edit-straighten-less", &["bracketleft"]);
         set_accels(app, "win.edit-straighten-more", &["bracketright"]);
     }
@@ -723,8 +730,12 @@ impl OpticWindow {
         let editing = self.is_editing();
         let has_image = imp.shown_image_id.get() != 0 && imp.canvas.texture().is_some();
         let renaming = self.is_renaming();
-        self.action("edit").set_enabled(has_image && !editing && !renaming);
-        self.action("rename").set_enabled(imp.current.borrow().is_some() && !editing && !renaming);
+        let rotating = self.is_rotating();
+        self.action("edit").set_enabled(has_image && !editing && !renaming && !rotating);
+        self.action("rename").set_enabled(imp.current.borrow().is_some() && !editing && !renaming && !rotating);
+        let can_rotate = if editing { !busy } else { has_image && !renaming };
+        self.action("rotate-cw").set_enabled(can_rotate);
+        self.action("rotate-ccw").set_enabled(can_rotate);
         self.action("text-mode").set_enabled(!editing);
         self.action("open").set_enabled(!editing);
         // A exportar: a edição fica parada (o zoom continua).
@@ -775,6 +786,99 @@ impl OpticWindow {
             }
         ));
         self.add_controller(keys);
+    }
+
+    // --- rodar e gravar ---------------------------------------------------------
+
+    /// Ctrl+R (`cw`) / Ctrl+Shift+R. No editor roda a edição (desfaz-se com
+    /// Ctrl+Z); no visualizador roda a foto 90° e grava logo o ficheiro, como o
+    /// Fotos do Windows.
+    pub fn rotate(&self, cw: bool) {
+        let imp = self.imp();
+        if self.is_editing() {
+            imp.editor_panel.update(|e| if cw { e.rotate_cw() } else { e.rotate_ccw() });
+            return;
+        }
+        if imp.shown_image_id.get() == 0 || imp.current.borrow().is_none() {
+            return;
+        }
+        imp.rotate_queue.set(imp.rotate_queue.get() + if cw { 1 } else { -1 });
+        if !imp.rotating.get() {
+            self.next_rotation();
+        }
+    }
+
+    pub fn is_rotating(&self) -> bool {
+        self.imp().rotating.get() || self.imp().rotate_queue.get() != 0
+    }
+
+    /// Grava um quarto de volta da fila, numa thread; no fim passa ao seguinte.
+    fn next_rotation(&self) {
+        let imp = self.imp();
+        let queue = imp.rotate_queue.get();
+        let Some(path) = imp.current.borrow().clone() else { return };
+        if queue == 0 {
+            return;
+        }
+        let cw = queue > 0;
+        imp.rotate_queue.set(queue - if cw { 1 } else { -1 });
+        imp.rotating.set(true);
+        self.update_edit_actions();
+        let image_id = imp.shown_image_id.get();
+        let start_us = glib::monotonic_time();
+        glib::spawn_future_local(glib::clone!(#[weak(rename_to = win)] self, async move {
+            let job = path.clone();
+            let result = gio::spawn_blocking(move || export::rotate_file(&job, cw, &AtomicBool::new(false)))
+                .await
+                .unwrap_or_else(|_| Err(ExportError::Failed("a gravação terminou de forma inesperada".into())));
+            if timing_enabled() {
+                eprintln!("optic: rodada e gravada em {:.0} ms", (glib::monotonic_time() - start_us) as f64 / 1000.0);
+            }
+            win.on_rotated(image_id, &path, result);
+        }));
+    }
+
+    fn on_rotated(&self, image_id: u64, path: &Path, result: Result<export::Rotated, ExportError>) {
+        let imp = self.imp();
+        imp.rotating.set(false);
+        // Entretanto mudou-se de imagem: o ficheiro já está gravado, o ecrã não muda.
+        let same = image_id == imp.shown_image_id.get() && imp.current.borrow().as_deref() == Some(path);
+        if !same {
+            imp.rotate_queue.set(0);
+        }
+        match result {
+            Ok(export::Rotated::Orientation(orientation)) if same => {
+                // A textura carregada é o ficheiro sem orientação: basta a nova.
+                let texture = imp.canvas.texture();
+                imp.canvas.set_texture(texture.as_ref(), orientation);
+                self.forget_ocr();
+            }
+            // Os píxeis mudaram: lê-se de novo, mas só depois das voltas em fila.
+            Ok(export::Rotated::Pixels) if same && imp.rotate_queue.get() == 0 => self.load(path),
+            Ok(_) => {}
+            Err(e) => {
+                imp.rotate_queue.set(0);
+                let msg = match e {
+                    ExportError::Failed(m) => m,
+                    ExportError::Cancelled => "cancelado".into(),
+                };
+                self.toast(&format!("Não foi possível rodar a imagem: {msg}"));
+            }
+        }
+        self.update_edit_actions();
+        if imp.rotate_queue.get() != 0 {
+            self.next_rotation();
+        }
+    }
+
+    /// As caixas do OCR deixam de servir (a imagem rodou): pede-se outra vez.
+    fn forget_ocr(&self) {
+        let imp = self.imp();
+        imp.ocr_overlay.set_boxes(&Default::default());
+        imp.ocr_image_id.set(0);
+        if self.text_mode_enabled() {
+            self.request_ocr();
+        }
     }
 
     // --- mudar o nome -----------------------------------------------------------
@@ -1046,6 +1150,10 @@ impl OpticWindow {
     /// Largura mínima da barra do visualizador (harness).
     pub fn header_min_width(&self) -> i32 {
         self.imp().title_stack.parent().and_then(|p| p.parent()).map(|h| h.measure(gtk::Orientation::Horizontal, -1).0).unwrap_or(0)
+    }
+
+    pub fn current_path(&self) -> Option<PathBuf> {
+        self.imp().current.borrow().clone()
     }
 
     pub fn name_entry(&self) -> gtk::Entry {

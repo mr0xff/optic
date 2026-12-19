@@ -247,7 +247,7 @@ pub fn encode(image: &Rendered, format: &str) -> Result<Vec<u8>, ExportError> {
 /// Escreve `data` em `dest` de forma atómica: temporário na mesma pasta, `fsync`
 /// e `rename`. Com `mode`, o ficheiro novo fica com essas permissões.
 pub fn write_atomic(dest: &Path, data: &[u8], mode: Option<u32>, cancel: &AtomicBool) -> Result<(), ExportError> {
-    write_atomic_with(dest, data, mode, cancel, &|_| {})
+    write_atomic_with(dest, data, mode, cancel, &|_| Ok(()))
 }
 
 /// Como `write_atomic`, com `finish` a mexer no temporário antes do `fsync`.
@@ -258,7 +258,7 @@ fn write_atomic_with(
     data: &[u8],
     mode: Option<u32>,
     cancel: &AtomicBool,
-    finish: &dyn Fn(&Path),
+    finish: &dyn Fn(&Path) -> Result<(), ExportError>,
 ) -> Result<(), ExportError> {
     let dir = dest.parent().unwrap_or(Path::new("."));
     let name = dest.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
@@ -272,7 +272,7 @@ fn write_atomic_with(
         file.write_all(data).map_err(failed)?;
         drop(file);
         check(cancel)?;
-        finish(&tmp);
+        finish(&tmp)?;
         let file = OpenOptions::new().write(true).open(&tmp).map_err(failed)?;
         if let Some(mode) = mode {
             file.set_permissions(std::fs::Permissions::from_mode(mode)).map_err(failed)?;
@@ -323,6 +323,7 @@ pub fn save(source: &Path, edit: &EditState, target: Target, cancel: &AtomicBool
             eprintln!("optic: metadados de {} não copiados: {e}", source.display());
             let _ = std::fs::write(tmp, &data);
         }
+        Ok(())
     })?;
     Ok(dest)
 }
@@ -361,4 +362,71 @@ pub fn copy_metadata(source: &Path, dest: &Path, width: u32, height: u32) -> Res
     }
     meta.erase_thumbnail();
     meta.save_to_file(dest).map_err(|e| e.to_string())
+}
+
+// --- rodar e guardar (visualizador: Ctrl+R / Ctrl+Shift+R) ------------------------
+
+/// Orientação EXIF depois de rodar a imagem mostrada 90° (`cw`: no sentido horário).
+pub fn rotate_orientation(orientation: u8, cw: bool) -> u8 {
+    const CW: [u8; 9] = [6, 6, 7, 8, 5, 2, 3, 4, 1];
+    const CCW: [u8; 9] = [8, 8, 5, 6, 7, 4, 1, 2, 3];
+    let o = if (1..=8).contains(&orientation) { orientation as usize } else { 1 };
+    if cw { CW[o] } else { CCW[o] }
+}
+
+/// Como ficou o ficheiro depois de `rotate_file`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Rotated {
+    /// JPEG: só a orientação EXIF mudou (sem perdas); a textura já carregada
+    /// serve, com esta orientação.
+    Orientation(u8),
+    /// PNG/WebP: os píxeis foram rodados e regravados; é preciso ler de novo.
+    Pixels,
+}
+
+/// Roda a imagem gravada 90° e guarda-a no mesmo ficheiro, de forma atómica e
+/// com as mesmas permissões. Num JPEG muda só a orientação EXIF (sem perdas,
+/// como o `jpegtran`, e instantâneo); em PNG e WebP roda os píxeis.
+pub fn rotate_file(path: &Path, cw: bool, cancel: &AtomicBool) -> Result<Rotated, ExportError> {
+    let format = Pixbuf::file_info(path).and_then(|(f, _, _)| f.name()).map(|n| n.to_string());
+    let mode = std::fs::metadata(path).map(|m| m.permissions().mode() & 0o7777).ok();
+    match format.as_deref() {
+        Some("jpeg") => {
+            let new = rotate_orientation(read_orientation(path), cw);
+            let data = std::fs::read(path).map_err(failed)?;
+            write_atomic_with(path, &data, mode, cancel, &|tmp| set_orientation(tmp, new).map_err(failed))?;
+            Ok(Rotated::Orientation(new))
+        }
+        Some("png") | Some("webp") if can_replace(path) => {
+            let (_, w, h) = Pixbuf::file_info(path).ok_or_else(|| failed("formato de imagem não reconhecido"))?;
+            let (w, h) = oriented_size(w as f64, h as f64, read_orientation(path));
+            let edit = EditState::new(w, h);
+            let edit = if cw { edit.rotate_cw() } else { edit.rotate_ccw() };
+            save(path, &edit, Target::Replace, cancel)?;
+            Ok(Rotated::Pixels)
+        }
+        _ => Err(failed("este formato não pode ser rodado e guardado; use o editor (Ctrl+E) e Guardar cópia")),
+    }
+}
+
+/// Grava a orientação EXIF `orientation` em `path` e confirma que o Optic a lê.
+fn set_orientation(path: &Path, orientation: u8) -> Result<(), String> {
+    use rexiv2::Orientation as O;
+    init_metadata();
+    let meta = rexiv2::Metadata::new_from_path(path).map_err(|e| e.to_string())?;
+    meta.set_orientation(match orientation {
+        2 => O::HorizontalFlip,
+        3 => O::Rotate180,
+        4 => O::VerticalFlip,
+        5 => O::Rotate90HorizontalFlip,
+        6 => O::Rotate90,
+        7 => O::Rotate90VerticalFlip,
+        8 => O::Rotate270,
+        _ => O::Normal,
+    });
+    meta.save_to_file(path).map_err(|e| e.to_string())?;
+    if read_orientation(path) != orientation {
+        return Err("a orientação gravada não foi lida de volta".into());
+    }
+    Ok(())
 }
