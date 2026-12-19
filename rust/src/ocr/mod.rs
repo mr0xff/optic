@@ -1,6 +1,7 @@
 //! Contrato TextBox e trait OcrEngine.
 
 pub mod image;
+pub mod regions;
 pub mod service;
 pub mod tesseract;
 
