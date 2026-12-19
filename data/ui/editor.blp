@@ -137,6 +137,15 @@ template $OpticEditorPanel: Box {
         column-spacing: 6;
         column-homogeneous: true;
       }
+
+      Button {
+        label: _("_Repor alterações");
+        use-underline: true;
+        tooltip-text: _("Voltar à imagem original (pode ser anulado)");
+        action-name: "win.edit-reset";
+        halign: start;
+        margin-top: 12;
+      }
     };
   }
 }

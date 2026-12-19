@@ -11,6 +11,7 @@ pub mod crop_overlay;
 pub mod edit;
 pub mod editor;
 pub mod exif;
+pub mod export;
 pub mod folder;
 pub mod loader;
 pub mod ocr;
