@@ -1,0 +1,29 @@
+[package]
+name = "optic"
+version = "0.1.0"
+edition = "2021"
+# Rust do Debian 13; com o resolver abaixo o Cargo escolhe versões das
+# dependências compatíveis com esta versão.
+rust-version = "1.85"
+publish = false
+
+[lib]
+name = "optic"
+path = "src/lib.rs"
+
+[[bin]]
+name = "optic"
+path = "src/main.rs"
+
+# Features alinhadas com o Debian 13: GTK 4.18 e Libadwaita 1.7.
+[dependencies]
+gtk = { package = "gtk4", version = "0.10", features = ["v4_18"] }
+adw = { package = "libadwaita", version = "0.8", features = ["v1_7"] }
+async-channel = "2"
+libc = "0.2"
+serde_json = "1"
+sha2 = "0.10"
+
+[profile.release]
+lto = true
+codegen-units = 1

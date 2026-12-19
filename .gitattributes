@@ -1,0 +1,12 @@
+# Quebras de linha Unix em todos os ficheiros de texto, mesmo em checkouts no
+# Windows: scripts como src/optic.in e debian/rules falham com CRLF.
+* text=auto eol=lf
+
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.gif binary
+*.tif binary
+*.tiff binary
+*.bmp binary

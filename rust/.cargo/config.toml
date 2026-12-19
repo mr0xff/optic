@@ -1,0 +1,3 @@
+[resolver]
+# Escolher versões de dependências compatíveis com o rust-version do pacote.
+incompatible-rust-versions = "fallback"

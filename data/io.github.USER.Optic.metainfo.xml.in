@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>@APP_ID@</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <!-- TODO: <project_license> quando a licença for decidida (ver CLAUDE.md) -->
+
+  <name>Optic</name>
+  <summary>Ver imagens e copiar o texto que contêm</summary>
+  <description>
+    <p>
+      O Optic abre fotos instantaneamente e permite selecionar e copiar o
+      texto contido nelas, diretamente sobre a imagem.
+    </p>
+  </description>
+
+  <launchable type="desktop-id">@APP_ID@.desktop</launchable>
+  <!-- TODO: developer id/nome quando o ID da aplicação for decidido -->
+
+  <content_rating type="oars-1.1" />
+
+  <releases>
+    <release version="@VERSION@" date="2026-12-11" />
+  </releases>
+</component>

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Ícone provisório -->
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <rect x="8" y="16" width="112" height="96" rx="12" fill="#3584e4" />
+  <path d="M8 92 L44 56 L72 84 L88 68 L120 100 L120 100 Q120 112 108 112 L20 112 Q8 112 8 100 Z" fill="#1a5fb4" />
+  <circle cx="92" cy="42" r="10" fill="#f6d32d" />
+  <rect x="28" y="30" width="40" height="6" rx="3" fill="#ffffff" />
+  <rect x="28" y="42" width="28" height="6" rx="3" fill="#ffffff" />
+</svg>

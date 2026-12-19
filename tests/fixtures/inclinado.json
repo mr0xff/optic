@@ -1,0 +1,19 @@
+{
+  "image": "inclinado.png",
+  "languages": "por+eng",
+  "words": [
+    "Texto",
+    "ligeiramente",
+    "inclinado",
+    "para",
+    "testar",
+    "o",
+    "alinhamento",
+    "das",
+    "caixas",
+    "de",
+    "cada",
+    "palavra"
+  ],
+  "min_ratio": 0.8
+}

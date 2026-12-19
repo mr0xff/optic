@@ -1,0 +1,8 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: optic
+Source: TODO
+
+# TODO: definir a licença do projeto (decisão em aberto no CLAUDE.md).
+Files: *
+Copyright: 2026 TODO
+License: TODO

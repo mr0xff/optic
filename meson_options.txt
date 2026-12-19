@@ -1,0 +1,7 @@
+option(
+  'impl',
+  type: 'combo',
+  choices: ['python', 'rust'],
+  value: 'python',
+  description: 'Implementação a compilar e instalar (Fases 1–3: python; Fase 4: rust)',
+)

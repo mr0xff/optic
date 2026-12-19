@@ -1,0 +1,109 @@
+using Gtk 4.0;
+
+// Gtk.ShortcutsWindow: a Libadwaita 1.7 (Debian 13) ainda não tem Adw.ShortcutsDialog.
+ShortcutsWindow help_overlay {
+  modal: true;
+
+  ShortcutsSection {
+    section-name: "shortcuts";
+    max-height: 10;
+
+    ShortcutsGroup {
+      title: C_("shortcut window", "Navegação");
+
+      ShortcutsShortcut {
+        title: C_("shortcut window", "Imagem anterior");
+        accelerator: "Left";
+      }
+
+      ShortcutsShortcut {
+        title: C_("shortcut window", "Imagem seguinte");
+        accelerator: "Right";
+      }
+
+      ShortcutsShortcut {
+        title: C_("shortcut window", "Imagem anterior/seguinte");
+        subtitle: C_("shortcut window", "Deslizar com dois dedos no touchpad");
+        shortcut-type: gesture_two_finger_swipe_left;
+      }
+
+      ShortcutsShortcut {
+        title: C_("shortcut window", "Abrir imagem");
+        accelerator: "<Primary>o";
+      }
+    }
+
+    ShortcutsGroup {
+      title: C_("shortcut window", "Zoom");
+
+      ShortcutsShortcut {
+        title: C_("shortcut window", "Aproximar");
+        accelerator: "plus";
+      }
+
+      ShortcutsShortcut {
+        title: C_("shortcut window", "Afastar");
+        accelerator: "minus";
+      }
+
+      ShortcutsShortcut {
+        title: C_("shortcut window", "Ajustar à janela");
+        accelerator: "0";
+      }
+
+      ShortcutsShortcut {
+        title: C_("shortcut window", "Tamanho real");
+        accelerator: "1";
+      }
+
+      ShortcutsShortcut {
+        title: C_("shortcut window", "Zoom");
+        subtitle: C_("shortcut window", "Ctrl + roda do rato ou pinça no touchpad");
+        shortcut-type: gesture_pinch;
+      }
+    }
+
+    ShortcutsGroup {
+      title: C_("shortcut window", "Texto");
+
+      ShortcutsShortcut {
+        title: C_("shortcut window", "Modo texto");
+        accelerator: "<Primary>t";
+      }
+
+      ShortcutsShortcut {
+        title: C_("shortcut window", "Selecionar tudo");
+        accelerator: "<Primary>a";
+      }
+
+      ShortcutsShortcut {
+        title: C_("shortcut window", "Copiar texto selecionado");
+        accelerator: "<Primary>c";
+      }
+
+      ShortcutsShortcut {
+        title: C_("shortcut window", "Copiar todo o texto");
+        accelerator: "<Primary><Shift>c";
+      }
+
+      ShortcutsShortcut {
+        title: C_("shortcut window", "Limpar a seleção");
+        accelerator: "Escape";
+      }
+    }
+
+    ShortcutsGroup {
+      title: C_("shortcut window", "Geral");
+
+      ShortcutsShortcut {
+        title: C_("shortcut window", "Atalhos de teclado");
+        accelerator: "<Primary>question";
+      }
+
+      ShortcutsShortcut {
+        title: C_("shortcut window", "Sair");
+        accelerator: "<Primary>q";
+      }
+    }
+  }
+}
