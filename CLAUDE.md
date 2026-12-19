@@ -150,8 +150,8 @@ Cada fase só fecha quando todos os critérios de conclusão passam; a seguinte 
 
 1. **Fase 1 — Visualizador base (Python).** Janela Libadwaita que abre a imagem passada por argumento, com zoom e navegação na pasta.
    - [x] `optic foto.jpg` mostra a imagem com a orientação EXIF correta
-   - [ ] Zoom por roda + Ctrl, pinça no touchpad, teclas `+`/`-`/`0`; arrasto quando a imagem excede a janela
-   - [ ] Setas e deslizar mudam para a imagem anterior/seguinte, ordenadas por nome natural
+   - [x] Zoom por roda + Ctrl, pinça no touchpad, teclas `+`/`-`/`0`; arrasto quando a imagem excede a janela
+   - [x] Setas e deslizar mudam para a imagem anterior/seguinte, ordenadas por nome natural
    - [x] Tempo até ao primeiro frame medido e registado no README
 2. **Fase 2 — Deteção e desenho (Python).** OCR em segundo plano e caixas desenhadas por cima da imagem.
    - [ ] Botão e atalho (`Ctrl+T`) ativam o modo texto; o OCR só é carregado nesse momento ou após o primeiro frame
