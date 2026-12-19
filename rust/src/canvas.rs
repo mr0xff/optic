@@ -4,6 +4,11 @@
 //! textura fica como vem do ficheiro e a orientação é aplicada em `snapshot()`.
 //! `image_to_widget()`/`widget_to_image()` são a única fonte de verdade para
 //! coordenadas (regra 3).
+//!
+//! v2: o canvas compõe orientação EXIF → edição (`EditState`) → zoom/deslocamento.
+//! O zoom e o deslocamento referem-se à *região visível* em F: o recorte (modo
+//! normal) ou a imagem editada inteira (modo editor, `whole`). A escala e o
+//! deslocamento põem o canto superior esquerdo dessa região no ecrã.
 
 use std::cell::{Cell, RefCell};
 use std::sync::OnceLock;
@@ -13,6 +18,7 @@ use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 use gtk::{gdk, glib, graphene, gsk};
 
+use crate::edit::{EditState, Rect};
 use crate::exif::{orientation_ops, oriented_size, Op};
 
 pub const MAX_SCALE: f64 = 32.0;
@@ -45,6 +51,8 @@ mod imp {
         pub swipe_done: Cell<bool>,
         pub text_hit_test: RefCell<Option<HitTest>>,
         pub cursor_override: RefCell<Option<String>>,
+        pub edit: Cell<Option<EditState>>,
+        pub edit_whole: Cell<bool>,
     }
 
     #[glib::object_subclass]
@@ -106,18 +114,29 @@ mod imp {
 
         fn snapshot(&self, snapshot: &gtk::Snapshot) {
             let Some(texture) = self.texture.borrow().clone() else { return };
+            let obj = self.obj();
             let s = self.scale.get();
-            let raw_w = (texture.width() as f64 * s) as f32;
-            let raw_h = (texture.height() as f64 * s) as f32;
+            let edit = obj.edit();
+            let whole = self.edit_whole.get();
+            let view = edit.view_rect(whole);
+            let (ox, oy) = (self.offset_x.get() as f32, self.offset_y.get() as f32);
             snapshot.save();
-            snapshot.translate(&graphene::Point::new(self.offset_x.get() as f32, self.offset_y.get() as f32));
-            for op in orientation_ops(self.orientation.get(), raw_w, raw_h) {
-                match op {
-                    Op::Translate(x, y) => snapshot.translate(&graphene::Point::new(x, y)),
-                    Op::Rotate(deg) => snapshot.rotate(deg),
-                    Op::Scale(x, y) => snapshot.scale(x, y),
-                }
+            // Fora do editor, só a região recortada é visível.
+            let clip = !whole && !edit.is_identity();
+            if clip {
+                snapshot.push_clip(&graphene::Rect::new(ox, oy, (view.w * s) as f32, (view.h * s) as f32));
             }
+            snapshot.translate(&graphene::Point::new(ox, oy));
+            // Sem edição, a escala vai no tamanho do retângulo da textura, como na v1.
+            let (raw_w, raw_h) = if edit.is_identity() {
+                ((texture.width() as f64 * s) as f32, (texture.height() as f64 * s) as f32)
+            } else {
+                snapshot.scale(s as f32, s as f32);
+                snapshot.translate(&graphene::Point::new(-view.x as f32, -view.y as f32));
+                apply_ops(snapshot, &edit.ops());
+                (texture.width() as f32, texture.height() as f32)
+            };
+            apply_ops(snapshot, &orientation_ops(self.orientation.get(), raw_w, raw_h));
             // Trilinear (mipmaps) ao reduzir; ao ampliar muito, pixels nítidos.
             let filter = if s < 1.0 {
                 gsk::ScalingFilter::Trilinear
@@ -127,7 +146,20 @@ mod imp {
                 gsk::ScalingFilter::Linear
             };
             snapshot.append_scaled_texture(&texture, filter, &graphene::Rect::new(0.0, 0.0, raw_w, raw_h));
+            if clip {
+                snapshot.pop();
+            }
             snapshot.restore();
+        }
+    }
+
+    fn apply_ops(snapshot: &gtk::Snapshot, ops: &[Op]) {
+        for op in ops {
+            match *op {
+                Op::Translate(x, y) => snapshot.translate(&graphene::Point::new(x, y)),
+                Op::Rotate(deg) => snapshot.rotate(deg),
+                Op::Scale(x, y) => snapshot.scale(x, y),
+            }
         }
     }
 }
@@ -155,6 +187,8 @@ impl OpticCanvas {
         imp.img_w.set(w);
         imp.img_h.set(h);
         imp.texture.replace(texture.cloned());
+        imp.edit.set(None);
+        imp.edit_whole.set(false);
         self.reset_zoom();
     }
 
@@ -167,14 +201,81 @@ impl OpticCanvas {
         (self.imp().img_w.get(), self.imp().img_h.get())
     }
 
+    // --- edição (v2) --------------------------------------------------------
+
+    /// Edição atual; sem edição, a identidade para o tamanho da imagem.
+    pub fn edit(&self) -> EditState {
+        let (w, h) = self.image_size();
+        self.imp().edit.get().unwrap_or_else(|| EditState::new(w as f64, h as f64))
+    }
+
+    /// Modo editor: mostra a imagem editada inteira em vez de só o recorte.
+    pub fn edit_whole(&self) -> bool {
+        self.imp().edit_whole.get()
+    }
+
+    /// Aplica uma edição. Com zoom, o ponto da imagem que estava no centro da
+    /// janela continua no centro; em modo ajustado, volta a ajustar.
+    pub fn set_edit(&self, edit: EditState, whole: bool) {
+        if self.texture().is_none() {
+            return;
+        }
+        let imp = self.imp();
+        let centre = (self.width() as f64 / 2.0, self.height() as f64 / 2.0);
+        let anchor = self.widget_to_image(centre.0, centre.1);
+        imp.edit.set(Some(edit));
+        imp.edit_whole.set(whole);
+        if imp.fit.get() {
+            self.apply_fit(self.width(), self.height());
+        } else {
+            let (ox, oy) = edit.offset_keeping(whole, imp.scale.get(), anchor, centre);
+            imp.offset_x.set(ox);
+            imp.offset_y.set(oy);
+            self.clamp_offsets();
+        }
+        self.update_cursor();
+        self.changed();
+    }
+
     // --- transformações: única fonte de verdade ----------------------------
 
-    pub fn image_to_widget(&self, x: f64, y: f64) -> (f64, f64) {
+    fn display_matrix(&self) -> crate::edit::Affine {
         let imp = self.imp();
-        (x * imp.scale.get() + imp.offset_x.get(), y * imp.scale.get() + imp.offset_y.get())
+        self.edit().display_matrix(imp.edit_whole.get(), imp.scale.get(), (imp.offset_x.get(), imp.offset_y.get()))
+    }
+
+    /// Imagem orientada (pixels) → widget, com a edição, o zoom e o deslocamento.
+    pub fn image_to_widget(&self, x: f64, y: f64) -> (f64, f64) {
+        self.display_matrix().apply(x, y)
     }
 
     pub fn widget_to_image(&self, x: f64, y: f64) -> (f64, f64) {
+        self.display_matrix().invert().apply(x, y)
+    }
+
+    /// Região visível (recorte ou imagem editada inteira), em coordenadas do widget.
+    pub fn visible_rect(&self) -> Rect {
+        let imp = self.imp();
+        let (w, h) = self.content_size();
+        let s = imp.scale.get();
+        Rect::new(imp.offset_x.get(), imp.offset_y.get(), w * s, h * s)
+    }
+
+    /// Cantos da imagem no widget (um quadrilátero rodado se houver endireitar).
+    pub fn image_outline(&self) -> [(f64, f64); 4] {
+        let (w, h) = self.image_size();
+        let m = self.display_matrix();
+        Rect::new(0.0, 0.0, w as f64, h as f64).corners().map(|(x, y)| m.apply(x, y))
+    }
+
+    /// Tamanho da região visível em pixels da imagem (o que o zoom ajusta).
+    fn content_size(&self) -> (f64, f64) {
+        let view = self.edit().view_rect(self.imp().edit_whole.get());
+        (view.w, view.h)
+    }
+
+    /// Widget → coordenadas da região visível sem escala (independe do deslocamento).
+    fn widget_to_content(&self, x: f64, y: f64) -> (f64, f64) {
         let imp = self.imp();
         ((x - imp.offset_x.get()) / imp.scale.get(), (y - imp.offset_y.get()) / imp.scale.get())
     }
@@ -194,11 +295,11 @@ impl OpticCanvas {
     // --- zoom --------------------------------------------------------------
 
     pub fn fit_scale_for(&self, width: i32, height: i32) -> f64 {
-        let (iw, ih) = self.image_size();
-        if iw == 0 || width <= 0 || height <= 0 {
+        let (iw, ih) = self.content_size();
+        if iw <= 0.0 || ih <= 0.0 || width <= 0 || height <= 0 {
             return 1.0;
         }
-        (width as f64 / iw as f64).min(height as f64 / ih as f64).min(1.0)
+        (width as f64 / iw).min(height as f64 / ih).min(1.0)
     }
 
     pub fn fit_scale(&self) -> f64 {
@@ -228,7 +329,7 @@ impl OpticCanvas {
             return;
         }
         let (ax, ay) = anchor.unwrap_or((self.width() as f64 / 2.0, self.height() as f64 / 2.0));
-        let (ix, iy) = self.widget_to_image(ax, ay);
+        let (ix, iy) = self.widget_to_content(ax, ay);
         let imp = self.imp();
         let s = scale.min(MAX_SCALE);
         imp.scale.set(s);
@@ -265,10 +366,10 @@ impl OpticCanvas {
         }
         let imp = self.imp();
         let s = self.fit_scale_for(width, height);
-        let (iw, ih) = self.image_size();
+        let (iw, ih) = self.content_size();
         imp.scale.set(s);
-        imp.offset_x.set((width as f64 - iw as f64 * s) / 2.0);
-        imp.offset_y.set((height as f64 - ih as f64 * s) / 2.0);
+        imp.offset_x.set((width as f64 - iw * s) / 2.0);
+        imp.offset_y.set((height as f64 - ih * s) / 2.0);
     }
 
     fn clamp_axis(offset: f64, content: f64, view: f64) -> f64 {
@@ -282,18 +383,17 @@ impl OpticCanvas {
     /// Centra o eixo que cabe na janela; no que não cabe, impede margens vazias.
     fn clamp_offsets(&self) {
         let imp = self.imp();
-        let (iw, ih) = self.image_size();
+        let (iw, ih) = self.content_size();
         let s = imp.scale.get();
-        imp.offset_x.set(Self::clamp_axis(imp.offset_x.get(), iw as f64 * s, self.width() as f64));
-        imp.offset_y.set(Self::clamp_axis(imp.offset_y.get(), ih as f64 * s, self.height() as f64));
+        imp.offset_x.set(Self::clamp_axis(imp.offset_x.get(), iw * s, self.width() as f64));
+        imp.offset_y.set(Self::clamp_axis(imp.offset_y.get(), ih * s, self.height() as f64));
         self.update_cursor();
     }
 
     fn can_pan(&self) -> bool {
-        let (iw, ih) = self.image_size();
+        let (iw, ih) = self.content_size();
         let s = self.scale();
-        self.texture().is_some()
-            && (iw as f64 * s > self.width() as f64 + 0.5 || ih as f64 * s > self.height() as f64 + 0.5)
+        self.texture().is_some() && (iw * s > self.width() as f64 + 0.5 || ih * s > self.height() as f64 + 0.5)
     }
 
     pub fn pan_by(&self, dx: f64, dy: f64) {
@@ -388,7 +488,7 @@ impl OpticCanvas {
             let imp = obj.imp();
             imp.pinch_start_scale.set(obj.scale());
             let (cx, cy) = g.bounding_box_center().unwrap_or((obj.width() as f64 / 2.0, obj.height() as f64 / 2.0));
-            imp.pinch_anchor.set(obj.widget_to_image(cx, cy));
+            imp.pinch_anchor.set(obj.widget_to_content(cx, cy));
         }));
         zoom.connect_scale_changed(glib::clone!(#[weak(rename_to = obj)] self, move |g, delta| {
             obj.on_pinch(g, delta);

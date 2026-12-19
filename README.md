@@ -26,7 +26,8 @@ OPTIC_DEBUG_TIMING=1 _install-rust/bin/optic foto.jpg
 ```
 
 Para verificar a interface sem rato nem ecrã à frente, `rust/examples/harness.rs` arranca a janela dentro
-do processo e executa ações (capturas, zoom, seleção, área de transferência); ver o comentário no topo.
+do processo e executa ações (capturas, zoom, seleção, área de transferência e, na v2, edições como
+`edit:cw;edit:s12;edit:whole`); ver o comentário no topo.
 
 ## Pacote Debian
 

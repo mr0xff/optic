@@ -4,6 +4,9 @@
 //! Uso: cargo run --release --example harness -- <saida> <imagem> "<ação>;<ação>;..."
 //! Ações: shot, canvas, resize:WxH, info, wait, ocr (espera pelas caixas),
 //!        anim:segundos, dbl:i, tri:i, shift:i, drag:i:j, menu:i, clip,
+//!        edit:<op> (v2: cw, ccw, fh, fv, s<graus>, crop<x>,<y>,<w>,<h>,
+//!        ratio<w>x<h>, whole, result, reset), centre (ponto da imagem no centro),
+//!        pan:dx:dy, roundtrip (erro máximo de widget_to_image ∘ image_to_widget),
 //!        ou o nome de uma ação da janela (next, zoom-in, text-mode, copy, ...).
 //! Requer OPTIC_PKGDATADIR com optic.gresource.
 
@@ -102,6 +105,55 @@ fn main() -> glib::ExitCode {
                         );
                     }
                     "wait" => {}
+                    "edit" => {
+                        use optic::edit::{Aspect, EditState, Rect};
+                        let op = parts[1];
+                        let e = canvas.edit();
+                        let mut whole = canvas.edit_whole();
+                        let next = match op {
+                            "cw" => e.rotate_cw(),
+                            "ccw" => e.rotate_ccw(),
+                            "fh" => e.flip_horizontal(),
+                            "fv" => e.flip_vertical(),
+                            "whole" => { whole = true; e }
+                            "result" => { whole = false; e }
+                            "reset" => EditState::new(e.width, e.height),
+                            o if o.starts_with('s') => e.with_straighten(o[1..].parse().unwrap()),
+                            o if o.starts_with("crop") => {
+                                let v: Vec<f64> = o[4..].split(',').map(|x| x.parse().unwrap()).collect();
+                                e.with_crop(Rect::new(v[0], v[1], v[2], v[3]))
+                            }
+                            o if o.starts_with("ratio") => {
+                                let (w, h) = o[5..].split_once('x').unwrap();
+                                e.with_aspect(Aspect::Ratio(w.parse().unwrap(), h.parse().unwrap()))
+                            }
+                            o => panic!("edição desconhecida: {o}"),
+                        };
+                        canvas.set_edit(next, whole);
+                        let e = canvas.edit();
+                        println!(
+                            "edit {op}: q={} fh={} fv={} s={:.1} crop=({:.1},{:.1},{:.1},{:.1}) whole={whole}",
+                            e.quarter_turns, e.flip_h, e.flip_v, e.straighten_deg, e.crop.x, e.crop.y, e.crop.w, e.crop.h
+                        );
+                    }
+                    "pan" => canvas.pan_by(parts[1].parse().unwrap(), parts[2].parse().unwrap()),
+                    "centre" => {
+                        let (x, y) = canvas.widget_to_image(canvas.width() as f64 / 2.0, canvas.height() as f64 / 2.0);
+                        println!("centre ({x:.1},{y:.1})");
+                    }
+                    "roundtrip" => {
+                        let (w, h) = canvas.image_size();
+                        let mut worst: f64 = 0.0;
+                        for i in 0..=10 {
+                            for j in 0..=10 {
+                                let (x, y) = (w as f64 * i as f64 / 10.0, h as f64 * j as f64 / 10.0);
+                                let (wx, wy) = canvas.image_to_widget(x, y);
+                                let (bx, by) = canvas.widget_to_image(wx, wy);
+                                worst = worst.max((bx - x).abs()).max((by - y).abs());
+                            }
+                        }
+                        println!("roundtrip max_err={worst:.2e}");
+                    }
                     "dbl" | "tri" | "shift" => {
                         let w: usize = parts[1].parse().unwrap();
                         let (x, y) = word_point(&win, w, 0.5, 0.5);

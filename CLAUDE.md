@@ -251,9 +251,9 @@ struct EditState {
 Mantêm-se as regras do Roadmap: cada fase fecha quando todos os critérios passam e começa numa branch nova.
 
 6. **Fase 6 — Modelo de edição e pré-visualização.** `edit.rs` e o canvas a aplicar a edição.
-   - [ ] `edit.rs` com testes: as 8 combinações de rotação 90° e espelho, endireitar, maior retângulo inscrito, proporções e limites do recorte
-   - [ ] O canvas mostra a imagem editada; `image_to_widget()`/`widget_to_image()` incluem a edição e continuam a ser inversas uma da outra (teste de ida e volta)
-   - [ ] Rodar e espelhar com a imagem ampliada mantêm o ponto central visível
+   - [x] `edit.rs` com testes: as 8 combinações de rotação 90° e espelho, endireitar, maior retângulo inscrito, proporções e limites do recorte
+   - [x] O canvas mostra a imagem editada; `image_to_widget()`/`widget_to_image()` incluem a edição e continuam a ser inversas uma da outra (teste de ida e volta)
+   - [x] Rodar e espelhar com a imagem ampliada mantêm o ponto central visível (exato sem limites; com zoom, o `clamp_offsets` só o desloca o necessário para não mostrar margens vazias)
 7. **Fase 7 — Editor de recorte e rotação.** Interface do editor e `CropOverlay`.
    - [ ] `Ctrl+E` abre o editor com o painel de `editor.blp`; `Escape` cancela e `Ctrl+Z`/`Ctrl+Shift+Z` funcionam
    - [ ] Pegas, arrasto do interior, grelha de terços e véu fora do recorte, também em imagens com EXIF 6 e endireitadas
@@ -282,7 +282,7 @@ Mantêm-se as regras do Roadmap: cada fase fecha quando todos os critérios pass
 
 **Decisões em aberto (v2)**
 
-- [ ] Implementação Python: congelar na v1 (recomendado) ou manter a paridade
+- [x] Implementação Python: congelada na v1; a v2 é só em Rust
 - [ ] Metadados ao guardar: preservar com `gexiv2` (recomendado; acrescenta `libgexiv2-2` às dependências) ou descartar
 - [ ] Rotação sem perdas com `jpegtran` (`libjpeg-turbo-progs`) quando só há rotação/espelho/recorte alinhado
 - [ ] Remover objetos: fica para uma v3 com um modelo de *inpainting* local (ex.: LaMa em ONNX), sujeito à licença e ao tamanho do modelo

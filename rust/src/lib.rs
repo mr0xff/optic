@@ -3,8 +3,10 @@
 //! Os módulos sem GTK (`exif`, `folder`, `selection`, `ocr`) espelham os
 //! ficheiros Python com o mesmo nome e têm os mesmos testes. Os widgets
 //! (`canvas`, `ocr_overlay`, `window`) usam os mesmos `.ui` do GResource.
+//! `edit` (v2) é o modelo de edição puro: rotação, espelho, endireitar e recorte.
 
 pub mod canvas;
+pub mod edit;
 pub mod exif;
 pub mod folder;
 pub mod loader;

@@ -395,10 +395,24 @@ impl OcrOverlay {
         if canvas.texture().is_none() {
             return;
         }
-        let (w, h) = canvas.image_size();
-        let (x0, y0) = canvas.image_to_widget(0.0, 0.0);
-        let (x1, y1) = canvas.image_to_widget(w as f64, h as f64);
-        let image_rect = graphene::Rect::new(x0 as f32, y0 as f32, (x1 - x0) as f32, (y1 - y0) as f32);
+        // Tudo fica dentro da região visível (o recorte, na v2).
+        let visible = canvas.visible_rect();
+        snapshot.push_clip(&graphene::Rect::new(visible.x as f32, visible.y as f32, visible.w as f32, visible.h as f32));
+        self.draw_layers(snapshot, &canvas);
+        snapshot.pop();
+    }
+
+    fn draw_layers(&self, snapshot: &gtk::Snapshot, canvas: &OpticCanvas) {
+        // Contorno da imagem no ecrã: um quadrilátero, rodado se houver endireitar.
+        let outline = gsk::PathBuilder::new();
+        let corners = canvas.image_outline();
+        outline.move_to(corners[0].0 as f32, corners[0].1 as f32);
+        for &(x, y) in &corners[1..] {
+            outline.line_to(x as f32, y as f32);
+        }
+        outline.close();
+        let image_path = outline.to_path();
+        let canvas = canvas.clone();
         let layout = self.imp().layout.borrow();
         // Pílulas por linha; as de linhas vizinhas fundem-se num bloco por parágrafo.
         let path = (!layout.is_empty()).then(|| Self::lines_path(&canvas, &layout));
@@ -410,7 +424,7 @@ impl OcrOverlay {
             snapshot.append_fill(path, gsk::FillRule::Winding, &MASK_COLOR);
         }
         snapshot.pop();
-        snapshot.append_color(&VEIL_COLOR, &image_rect);
+        snapshot.append_fill(&image_path, gsk::FillRule::Winding, &VEIL_COLOR);
         snapshot.pop();
 
         let Some(path) = path else { return };
