@@ -15,9 +15,10 @@ meson setup "$out/dist-build" "$src" -Dimpl=rust > /dev/null
 meson dist -C "$out/dist-build" --no-tests --formats xztar
 cp "$out/dist-build/meson-dist/optic-$upstream.tar.xz" "$out/optic_$upstream.orig.tar.xz"
 tar -C "$out" -xf "$out/optic_$upstream.orig.tar.xz"
+git -C "$src" archive HEAD debian | tar -x -C "$out/optic-$upstream"
 
 cd "$out/optic-$upstream"
-dpkg-buildpackage -us -uc
+dpkg-buildpackage -us -uc ${DPKG_BUILDPACKAGE_OPTS:-}
 cd "$out"
 lintian --fail-on error --info "optic_${version}_$(dpkg --print-architecture).changes"
 ls -l "$out"/*.deb

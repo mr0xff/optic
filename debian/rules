@@ -5,6 +5,8 @@ export DEB_BUILD_MAINT_OPTIONS = hardening=+all
 # As crates vêm em rust/vendor (tarball gerado por `meson dist`): compilar sem rede.
 export CARGO_HOME = $(CURDIR)/debian/cargo_home
 export CARGO_NET_OFFLINE = true
+# Informação de depuração para o pacote -dbgsym (o dh_strip separa-a do binário).
+export CARGO_PROFILE_RELEASE_DEBUG = true
 
 %:
 	dh $@ --buildsystem=meson

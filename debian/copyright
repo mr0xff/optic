@@ -23,7 +23,7 @@ License: (MIT or Apache-2.0) and Unicode-3.0
 Files:
  rust/vendor/target-lexicon-0.13.5/*
 Copyright: the respective crate authors (see each crate's Cargo.toml)
-License: Apache-2.0 with LLVM-exception
+License: Apache-2.0 with LLVM exception
 
 Files:
  rust/vendor/cairo-rs-0.21.5/*
@@ -139,7 +139,7 @@ License: Apache-2.0
  On Debian systems, the complete text of the Apache License, Version 2.0
  can be found in "/usr/share/common-licenses/Apache-2.0".
 
-License: Apache-2.0 with LLVM-exception
+License: Apache-2.0 with LLVM exception
  Licensed under the Apache License, Version 2.0, with the LLVM Exception:
  compiled object code may be redistributed without the attribution
  requirements of sections 4(a), 4(b) and 4(d) of the License.
