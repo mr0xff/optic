@@ -13,8 +13,8 @@
 use std::cell::{Cell, RefCell};
 use std::sync::OnceLock;
 
+use adw::prelude::*;
 use gtk::glib::subclass::Signal;
-use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 use gtk::{gdk, glib, graphene, gsk};
 
@@ -23,6 +23,8 @@ use crate::exif::{orientation_ops, oriented_size, Op};
 
 pub const MAX_SCALE: f64 = 32.0;
 pub const ZOOM_STEP: f64 = 1.25;
+/// Duração da animação de zoom (teclas, roda, duplo clique), em ms.
+const ZOOM_ANIMATION_MS: u32 = 220;
 const WHEEL_PAN_PX: f64 = 64.0;
 const SWIPE_THRESHOLD_PX: f64 = 80.0;
 const SWIPE_VELOCITY: f64 = 600.0;
@@ -53,6 +55,10 @@ mod imp {
         pub cursor_override: RefCell<Option<String>>,
         pub edit: Cell<Option<EditState>>,
         pub edit_whole: Cell<bool>,
+        /// Animação de zoom em curso: estado de partida e de chegada (escala, x, y).
+        pub animation: RefCell<Option<adw::TimedAnimation>>,
+        pub anim_from: Cell<(f64, f64, f64)>,
+        pub anim_to: Cell<(f64, f64, f64)>,
     }
 
     #[glib::object_subclass]
@@ -104,6 +110,8 @@ mod imp {
                 }
                 child = c.next_sibling();
             }
+            // Redimensionar a meio de uma animação: salta para o fim e reajusta.
+            obj.finish_animation();
             if self.fit.get() {
                 obj.apply_fit(width, height);
             } else {
@@ -189,7 +197,7 @@ impl OpticCanvas {
         imp.texture.replace(texture.cloned());
         imp.edit.set(None);
         imp.edit_whole.set(false);
-        self.reset_zoom();
+        self.reset_zoom_now();
     }
 
     pub fn texture(&self) -> Option<gdk::Texture> {
@@ -220,6 +228,7 @@ impl OpticCanvas {
         if self.texture().is_none() {
             return;
         }
+        self.finish_animation();
         let imp = self.imp();
         let centre = (self.width() as f64 / 2.0, self.height() as f64 / 2.0);
         let anchor = self.widget_to_image(centre.0, centre.1);
@@ -314,30 +323,51 @@ impl OpticCanvas {
         self.zoom_by(1.0 / ZOOM_STEP, None);
     }
 
-    /// Multiplica a escala mantendo fixo o ponto `anchor` (coordenadas do widget).
+    /// Multiplica a escala mantendo fixo o ponto `anchor` (coordenadas do widget),
+    /// com animação. Pedidos seguidos (teclas repetidas, roda) acumulam-se sobre o
+    /// destino da animação em curso.
     pub fn zoom_by(&self, factor: f64, anchor: Option<(f64, f64)>) {
-        self.zoom_to(self.scale() * factor, anchor);
+        self.zoom_to(self.target_state().0 * factor, anchor);
     }
 
+    /// Como `zoom_by`, mas sem animação (touchpad e pinça, que já são contínuos).
+    pub fn zoom_by_now(&self, factor: f64, anchor: Option<(f64, f64)>) {
+        self.zoom_to_now(self.target_state().0 * factor, anchor);
+    }
+
+    /// Zoom animado até `scale`, mantendo fixo o ponto `anchor`.
     pub fn zoom_to(&self, scale: f64, anchor: Option<(f64, f64)>) {
+        if let Some((target, fit)) = self.zoom_target(scale, anchor) {
+            self.animate_to(target, fit);
+        }
+    }
+
+    /// Zoom imediato até `scale`, mantendo fixo o ponto `anchor`.
+    pub fn zoom_to_now(&self, scale: f64, anchor: Option<(f64, f64)>) {
+        if let Some((target, fit)) = self.zoom_target(scale, anchor) {
+            self.finish_animation();
+            self.set_state(target, fit);
+        }
+    }
+
+    /// Estado final (escala, deslocamento) de um zoom, calculado sobre o destino
+    /// da animação em curso, para o resultado ser o mesmo com ou sem animação.
+    fn zoom_target(&self, scale: f64, anchor: Option<(f64, f64)>) -> Option<((f64, f64, f64), bool)> {
         if self.texture().is_none() {
-            return;
+            return None;
         }
         if scale <= self.fit_scale() * 1.0001 {
             // Não se afasta além de "ajustar à janela": volta ao modo ajustado.
-            self.reset_zoom();
-            return;
+            return Some((self.fit_state(), true));
         }
         let (ax, ay) = anchor.unwrap_or((self.width() as f64 / 2.0, self.height() as f64 / 2.0));
-        let (ix, iy) = self.widget_to_content(ax, ay);
-        let imp = self.imp();
+        let (s0, ox0, oy0) = self.target_state();
+        let (cx, cy) = ((ax - ox0) / s0, (ay - oy0) / s0);
         let s = scale.min(MAX_SCALE);
-        imp.scale.set(s);
-        imp.offset_x.set(ax - ix * s);
-        imp.offset_y.set(ay - iy * s);
-        imp.fit.set(false);
-        self.clamp_offsets();
-        self.changed();
+        let (iw, ih) = self.content_size();
+        let ox = Self::clamp_axis(ax - cx * s, iw * s, self.width() as f64);
+        let oy = Self::clamp_axis(ay - cy * s, ih * s, self.height() as f64);
+        Some(((s, ox, oy), false))
     }
 
     /// Tamanho real: um pixel da imagem por pixel lógico do ecrã.
@@ -352,12 +382,107 @@ impl OpticCanvas {
         }
     }
 
-    /// Volta ao modo "ajustar à janela".
+    /// Volta ao modo "ajustar à janela", com animação.
     pub fn reset_zoom(&self) {
+        if self.texture().is_none() || self.width() <= 0 {
+            self.reset_zoom_now();
+            return;
+        }
+        self.animate_to(self.fit_state(), true);
+    }
+
+    /// Volta ao modo "ajustar à janela" de imediato (nova imagem, fim da pinça).
+    pub fn reset_zoom_now(&self) {
+        self.finish_animation();
         self.imp().fit.set(true);
         self.apply_fit(self.width(), self.height());
         self.update_cursor();
         self.changed();
+    }
+
+    /// Escala e deslocamento do modo ajustado, para o tamanho atual.
+    fn fit_state(&self) -> (f64, f64, f64) {
+        let s = self.fit_scale();
+        let (iw, ih) = self.content_size();
+        (s, (self.width() as f64 - iw * s) / 2.0, (self.height() as f64 - ih * s) / 2.0)
+    }
+
+    /// Estado atual, ou o destino da animação em curso.
+    fn target_state(&self) -> (f64, f64, f64) {
+        let imp = self.imp();
+        if imp.animation.borrow().is_some() {
+            imp.anim_to.get()
+        } else {
+            (imp.scale.get(), imp.offset_x.get(), imp.offset_y.get())
+        }
+    }
+
+    fn set_state(&self, (s, ox, oy): (f64, f64, f64), fit: bool) {
+        let imp = self.imp();
+        imp.scale.set(s);
+        imp.offset_x.set(ox);
+        imp.offset_y.set(oy);
+        imp.fit.set(fit);
+        self.update_cursor();
+        self.changed();
+    }
+
+    /// Anima do estado atual até `target`. A escala varia de forma geométrica e o
+    /// deslocamento acompanha-a em torno do ponto fixo da transformação, por isso
+    /// o movimento é um zoom puro (aproximar ou afastar), sem derivar para o lado.
+    fn animate_to(&self, target: (f64, f64, f64), fit: bool) {
+        let imp = self.imp();
+        if let Some(old) = imp.animation.take() {
+            old.pause();
+        }
+        let from = (imp.scale.get(), imp.offset_x.get(), imp.offset_y.get());
+        imp.fit.set(fit);
+        if (from.0 - target.0).abs() < 1e-9 && (from.1 - target.1).abs() < 0.5 && (from.2 - target.2).abs() < 0.5 {
+            self.set_state(target, fit);
+            return;
+        }
+        imp.anim_from.set(from);
+        imp.anim_to.set(target);
+        let anim_target = adw::CallbackAnimationTarget::new(glib::clone!(
+            #[weak(rename_to = obj)] self,
+            move |t| {
+                let imp = obj.imp();
+                let state = interpolate(imp.anim_from.get(), imp.anim_to.get(), t);
+                imp.scale.set(state.0);
+                imp.offset_x.set(state.1);
+                imp.offset_y.set(state.2);
+                obj.changed();
+            }
+        ));
+        let anim = adw::TimedAnimation::new(self, 0.0, 1.0, ZOOM_ANIMATION_MS, anim_target);
+        anim.set_easing(adw::Easing::EaseOutCubic);
+        anim.connect_done(glib::clone!(
+            #[weak(rename_to = obj)] self,
+            move |done| {
+                let imp = obj.imp();
+                // Só a animação atual limpa o estado (uma interrompida não).
+                let current = imp.animation.borrow().as_ref() == Some(done);
+                if current {
+                    imp.animation.replace(None);
+                    let fit = imp.fit.get();
+                    obj.set_state(imp.anim_to.get(), fit);
+                }
+            }
+        ));
+        imp.animation.replace(Some(anim.clone()));
+        anim.play();
+    }
+
+    /// Termina já a animação em curso (o estado salta para o destino).
+    fn finish_animation(&self) {
+        let anim = self.imp().animation.borrow().clone();
+        if let Some(anim) = anim {
+            anim.skip();
+        }
+    }
+
+    pub fn is_animating(&self) -> bool {
+        self.imp().animation.borrow().is_some()
     }
 
     fn apply_fit(&self, width: i32, height: i32) {
@@ -485,6 +610,7 @@ impl OpticCanvas {
 
         let zoom = gtk::GestureZoom::new();
         zoom.connect_begin(glib::clone!(#[weak(rename_to = obj)] self, move |g, _| {
+            obj.finish_animation();
             let imp = obj.imp();
             imp.pinch_start_scale.set(obj.scale());
             let (cx, cy) = g.bounding_box_center().unwrap_or((obj.width() as f64 / 2.0, obj.height() as f64 / 2.0));
@@ -498,6 +624,7 @@ impl OpticCanvas {
         let drag = gtk::GestureDrag::new();
         drag.set_button(gdk::BUTTON_PRIMARY);
         drag.connect_drag_begin(glib::clone!(#[weak(rename_to = obj)] self, move |g, x, y| {
+            obj.finish_animation();
             if !obj.can_pan() || obj.on_text(x, y) {
                 g.set_state(gtk::EventSequenceState::Denied);
                 return;
@@ -557,8 +684,13 @@ impl OpticCanvas {
         let state = controller.current_event_state();
         if state.contains(gdk::ModifierType::CONTROL_MASK) {
             if dy != 0.0 {
-                let factor = if wheel { ZOOM_STEP.powf(-dy) } else { (-dy / 100.0).exp() };
-                self.zoom_by(factor, imp.pointer.get());
+                if wheel {
+                    // Roda com degraus: cada degrau anima o zoom.
+                    self.zoom_by(ZOOM_STEP.powf(-dy), imp.pointer.get());
+                } else {
+                    // Touchpad: já é contínuo, segue os dedos sem animação.
+                    self.zoom_by_now((-dy / 100.0).exp(), imp.pointer.get());
+                }
             }
             return glib::Propagation::Stop;
         }
@@ -594,7 +726,7 @@ impl OpticCanvas {
         let target = imp.pinch_start_scale.get() * delta;
         if target <= self.fit_scale() * 1.0001 {
             if !self.is_fit() {
-                self.reset_zoom();
+                self.reset_zoom_now();
             }
             return;
         }
@@ -607,5 +739,44 @@ impl OpticCanvas {
         imp.fit.set(false);
         self.clamp_offsets();
         self.changed();
+    }
+}
+
+/// Estado da animação de zoom no instante `t` (0–1), entre `from` e `to`
+/// (escala, x, y). A escala é interpolada em escala logarítmica e o deslocamento
+/// mantém fixo o ponto do ecrã que a transformação inicial e a final partilham.
+fn interpolate(from: (f64, f64, f64), to: (f64, f64, f64), t: f64) -> (f64, f64, f64) {
+    let (s0, x0, y0) = from;
+    let (s1, x1, y1) = to;
+    let s = s0 * (s1 / s0).powf(t);
+    if (s1 / s0 - 1.0).abs() < 1e-3 {
+        return (s, x0 + (x1 - x0) * t, y0 + (y1 - y0) * t);
+    }
+    // Ponto fixo p: (p - o0) / s0 = (p - o1) / s1.
+    let px = (x1 * s0 - x0 * s1) / (s0 - s1);
+    let py = (y1 * s0 - y0 * s1) / (s0 - s1);
+    (s, px - (px - x0) * s / s0, py - (py - y0) * s / s0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::interpolate;
+
+    #[test]
+    fn interpolation_ends_match_and_is_a_pure_zoom() {
+        let (from, to) = ((0.5, 100.0, 40.0), (2.0, -700.0, -500.0));
+        let a = interpolate(from, to, 0.0);
+        let b = interpolate(from, to, 1.0);
+        assert!((a.0 - 0.5).abs() < 1e-12 && (a.1 - 100.0).abs() < 1e-9 && (a.2 - 40.0).abs() < 1e-9);
+        assert!((b.0 - 2.0).abs() < 1e-12 && (b.1 + 700.0).abs() < 1e-9 && (b.2 + 500.0).abs() < 1e-9);
+        // A meio, a escala é a média geométrica e o ponto fixo não se mexe.
+        let m = interpolate(from, to, 0.5);
+        assert!((m.0 - 1.0).abs() < 1e-12);
+        let px = (to.1 * from.0 - from.1 * to.0) / (from.0 - to.0);
+        let content = (px - from.1) / from.0;
+        assert!((content * m.0 + m.1 - px).abs() < 1e-9);
+        // Mesma escala: só desloca, em linha reta.
+        let pan = interpolate((1.0, 0.0, 0.0), (1.0, 10.0, -20.0), 0.25);
+        assert_eq!(pan, (1.0, 2.5, -5.0));
     }
 }
