@@ -164,7 +164,7 @@ Cada fase só fecha quando todos os critérios de conclusão passam; a seguinte 
 
 A v2 acrescenta um editor com recorte, rotação, espelho e endireitar, no estilo do editor do Fotos do Windows (referência: `artefacts/recorte-de-imagem.png`). O editor nunca altera o original sem confirmação: por omissão guarda uma cópia.
 
-**Âmbito v2:** rodar 90° para a esquerda e para a direita, espelhar na horizontal e na vertical, endireitar com um ângulo livre (−45° a 45°), recortar à mão ou com proporção fixa, anular e refazer, e guardar como cópia ou substituir o original.
+**Âmbito v2:** rodar 90° para a esquerda e para a direita, espelhar na horizontal e na vertical, endireitar com um ângulo livre (−45° a 45°), recortar à mão ou com proporção fixa, anular e refazer, guardar como cópia ou substituir o original, e copiar o resultado para a área de transferência.
 
 **Fora de âmbito (v2):** remover objetos (`artefacts/fallback-de-loading.png`; exige um modelo de *inpainting*, ver decisões), melhorar/filtros/estilos, proporções de redes sociais, edição em lote.
 
@@ -181,7 +181,8 @@ A v2 é desenvolvida só em Rust; o modelo de edição é puro e testável, como
 | Recortar | Setas movem a área; `Shift`+setas redimensionam | Arrastar as 8 pegas ou o interior da área |
 | Proporção | — | Grelha: Livre, Original, Quadrado, 4:3, 3:2, 16:9, 5:4 e botão para trocar vertical/horizontal |
 | Anular / refazer | `Ctrl+Z` / `Ctrl+Shift+Z` | Botões na barra |
-| Repor / cancelar / guardar | — / `Escape` / `Ctrl+S` | "Repor", "Cancelar", botão dividido "Guardar cópia ▾ Substituir original" |
+| Repor / cancelar / guardar | — / `Escape` / `Ctrl+S` | "Repor alterações" no painel, "Cancelar", botão dividido "Guardar ▾" (Guardar cópia / Substituir original…) |
+| Copiar o resultado | `Ctrl+C` | Botão "Copiar" na barra do editor |
 
 O painel lateral é definido em `data/ui/editor.blp` e fica à direita da imagem; em janelas estreitas (< 700 sp) um `Adw.Breakpoint` passa-o para baixo dela. O modo texto é desligado ao entrar no editor, e a navegação na pasta fica bloqueada (as setas movem o recorte).
 
@@ -245,11 +246,12 @@ Mantêm-se as regras do Roadmap: cada fase fecha quando todos os critérios pass
    - [x] Proporções e troca vertical/horizontal; o recorte nunca sai da imagem (`EditState::drag_crop`, testado com e sem endireitar)
    - [x] Metas de abertura e de arrasto cumpridas (foto de 12 MP no i5-6500: abrir 11–85 ms; arrastar pegas e deslizador a 60 fps, com no máximo 1 frame > 25 ms no arranque do gesto, como o zoom do visualizador)
 8. **Fase 8 — Exportação.** Guardar o resultado.
-   - [ ] "Guardar cópia" grava `nome (editada).ext` ao lado do original; "Substituir original" pede confirmação (`Adw.AlertDialog`) e é atómico
-   - [ ] JPEG (qualidade 92), PNG e WebP no formato de origem; outros formatos gravam PNG
-   - [ ] Metadados preservados segundo a decisão em aberto, com orientação EXIF = 1 e dimensões atualizadas
-   - [ ] Testes com fixtures: tamanho do resultado e amostras de pixels para cada combinação, incluindo a fixture EXIF 6
-   - [ ] Metas de exportação e de interface durante a exportação cumpridas
+   - [x] "Guardar cópia" grava `nome (editada).ext` ao lado do original; "Substituir original" pede confirmação (`Adw.AlertDialog`) e é atómico (temporário + `fsync` + `rename`, mantém as permissões)
+   - [x] JPEG (qualidade 92), PNG e WebP no formato de origem; outros formatos gravam PNG (substituir só para JPEG, PNG e WebP)
+   - [ ] Metadados preservados segundo a decisão em aberto, com orientação EXIF = 1 e dimensões atualizadas (por agora a cópia não leva EXIF: orientação 1 implícita, dimensões certas)
+   - [x] Testes com fixtures: tamanho do resultado e amostras de pixels para cada combinação, incluindo a fixture EXIF 6 (`rust/tests/export.rs`: as 16 combinações de rotação e espelhos com píxeis exatos, endireitar, alfa, nomes, substituição e cancelamento)
+   - [x] Metas de exportação e de interface durante a exportação cumpridas (foto de 12 MP endireitada no i5-6500: ~0,9 s; zoom durante a exportação com 0–1 frames > 25 ms, o ruído do visualizador)
+   - [x] Extra: `Ctrl+C` e o botão "Copiar" põem o resultado na área de transferência
 9. **Fase 9 — Versão 0.2.0.** Documentação e pacote.
    - [ ] README, página de manual, atalhos (`shortcuts.blp`) e metainfo (nova release e captura do editor) atualizados
    - [ ] `build-aux/make-deb.sh` gera o pacote 0.2.0 sem erros nem avisos do `lintian`

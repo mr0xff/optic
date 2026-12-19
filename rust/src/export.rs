@@ -1,0 +1,300 @@
+//! Exportador (v2, Fase 8): aplica a edição à imagem original em resolução total.
+//! Sem widgets: corre numa thread de trabalho (regra 4 da v2) e é testável à parte.
+//!
+//! A matriz é a mesma da pré-visualização: orientação EXIF (`orientation_ops`) →
+//! `EditState::matrix()` → recorte a começar em (0, 0). Sem endireitar, rotações de
+//! 90°, espelhos e um recorte inteiro levam píxeis a píxeis: o filtro `Nearest`
+//! copia-os sem reamostrar. Com endireitar usa-se o filtro `Best` do cairo.
+//!
+//! Gravar escreve primeiro num ficheiro temporário na mesma pasta e só no fim
+//! faz `rename`: um original nunca fica meio escrito.
+
+use std::fs::{File, OpenOptions};
+use std::io::Write;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use gtk::cairo;
+use gtk::gdk_pixbuf::{Colorspace, Pixbuf};
+use gtk::glib;
+
+use crate::edit::{Affine, EditState, Rect};
+use crate::exif::{orientation_ops, oriented_size, read_orientation};
+
+/// Qualidade JPEG ao gravar.
+pub const JPEG_QUALITY: &str = "92";
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum ExportError {
+    Cancelled,
+    Failed(String),
+}
+
+impl std::fmt::Display for ExportError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            ExportError::Cancelled => write!(f, "cancelado"),
+            ExportError::Failed(msg) => write!(f, "{msg}"),
+        }
+    }
+}
+
+fn failed(msg: impl std::fmt::Display) -> ExportError {
+    ExportError::Failed(msg.to_string())
+}
+
+fn check(cancel: &AtomicBool) -> Result<(), ExportError> {
+    if cancel.load(Ordering::Relaxed) {
+        Err(ExportError::Cancelled)
+    } else {
+        Ok(())
+    }
+}
+
+/// Resultado da edição: RGBA de 8 bits, alfa não pré-multiplicado.
+#[derive(Debug, Clone)]
+pub struct Rendered {
+    pub width: u32,
+    pub height: u32,
+    /// Sem alfa, cada píxel tem A = 255.
+    pub has_alpha: bool,
+    pub rgba: Vec<u8>,
+}
+
+impl Rendered {
+    pub fn pixel(&self, x: u32, y: u32) -> [u8; 4] {
+        let i = ((y * self.width + x) * 4) as usize;
+        [self.rgba[i], self.rgba[i + 1], self.rgba[i + 2], self.rgba[i + 3]]
+    }
+
+    fn to_pixbuf(&self) -> Pixbuf {
+        let (data, channels) = if self.has_alpha {
+            (self.rgba.clone(), 4)
+        } else {
+            (self.rgba.chunks_exact(4).flat_map(|p| [p[0], p[1], p[2]]).collect(), 3)
+        };
+        Pixbuf::from_bytes(
+            &glib::Bytes::from_owned(data),
+            Colorspace::Rgb,
+            self.has_alpha,
+            8,
+            self.width as i32,
+            self.height as i32,
+            (self.width * channels) as i32,
+        )
+    }
+}
+
+/// Retângulo de saída: o recorte arredondado a píxeis inteiros, dentro de F.
+pub fn output_rect(edit: &EditState) -> Rect {
+    let (rw, rh) = edit.rotated_size();
+    let c = edit.crop;
+    // Primeiro o tamanho, depois a posição: o tamanho não depende de onde o
+    // recorte começa (37,3 + 400,2 dá 400 px, não 401).
+    let w = c.w.round().clamp(1.0, rw.floor());
+    let h = c.h.round().clamp(1.0, rh.floor());
+    let x = c.x.round().clamp(0.0, rw.floor() - w);
+    let y = c.y.round().clamp(0.0, rh.floor() - h);
+    Rect::new(x, y, w, h)
+}
+
+/// Matriz píxeis do ficheiro (antes do EXIF) → píxeis do resultado.
+pub fn export_matrix(edit: &EditState, orientation: u8, raw_w: f64, raw_h: f64) -> Affine {
+    let out = output_rect(edit);
+    Affine::from_ops(&orientation_ops(orientation, raw_w as f32, raw_h as f32))
+        .then(&edit.matrix())
+        .then(&Affine::translate(-out.x, -out.y))
+}
+
+/// Lê `path` e aplica-lhe a edição. Corre fora da thread da UI.
+pub fn render(path: &Path, edit: &EditState, cancel: &AtomicBool) -> Result<Rendered, ExportError> {
+    let orientation = read_orientation(path);
+    let pixbuf = Pixbuf::from_file(path).map_err(|e| failed(e.message()))?;
+    check(cancel)?;
+    let (raw_w, raw_h) = (pixbuf.width(), pixbuf.height());
+    let (ow, oh) = oriented_size(raw_w, raw_h, orientation);
+    if (ow as f64, oh as f64) != (edit.width, edit.height) {
+        return Err(failed("a imagem mudou no disco desde que foi aberta"));
+    }
+    let has_alpha = pixbuf.has_alpha();
+    let source = pixbuf_to_surface(&pixbuf)?;
+    drop(pixbuf);
+    check(cancel)?;
+
+    let out = output_rect(edit);
+    let (w, h) = (out.w as i32, out.h as i32);
+    let format = if has_alpha { cairo::Format::ARgb32 } else { cairo::Format::Rgb24 };
+    let target = cairo::ImageSurface::create(format, w, h).map_err(failed)?;
+    {
+        let m = export_matrix(edit, orientation, raw_w as f64, raw_h as f64);
+        let cr = cairo::Context::new(&target).map_err(failed)?;
+        cr.set_matrix(cairo::Matrix::new(m.xx, m.yx, m.xy, m.yy, m.x0, m.y0));
+        cr.set_source_surface(&source, 0.0, 0.0).map_err(failed)?;
+        let pattern = cr.source();
+        pattern.set_extend(cairo::Extend::Pad);
+        pattern.set_filter(if edit.straighten_deg == 0.0 { cairo::Filter::Nearest } else { cairo::Filter::Best });
+        cr.set_operator(cairo::Operator::Source);
+        cr.paint().map_err(failed)?;
+    }
+    drop(source);
+    check(cancel)?;
+    target.flush();
+    let stride = target.stride() as usize;
+    let mut rgba = vec![0u8; (w * h * 4) as usize];
+    target
+        .with_data(|data| {
+            for y in 0..h as usize {
+                let row = &data[y * stride..y * stride + w as usize * 4];
+                let dst = &mut rgba[y * w as usize * 4..(y + 1) * w as usize * 4];
+                for (s, d) in row.chunks_exact(4).zip(dst.chunks_exact_mut(4)) {
+                    // Cairo: 0xAARRGGBB na ordem nativa (BGRA em little-endian), pré-multiplicado.
+                    let px = u32::from_ne_bytes([s[0], s[1], s[2], s[3]]);
+                    let a = if has_alpha { (px >> 24) as u8 } else { 255 };
+                    let un = |c: u32| if a == 0 { 0 } else { ((c * 255 + a as u32 / 2) / a as u32).min(255) as u8 };
+                    d.copy_from_slice(&[un((px >> 16) & 0xff), un((px >> 8) & 0xff), un(px & 0xff), a]);
+                }
+            }
+        })
+        .map_err(failed)?;
+    Ok(Rendered { width: w as u32, height: h as u32, has_alpha, rgba })
+}
+
+/// Pixbuf → superfície cairo (ARGB32 pré-multiplicado, ou RGB24 sem alfa).
+fn pixbuf_to_surface(pixbuf: &Pixbuf) -> Result<cairo::ImageSurface, ExportError> {
+    let (w, h) = (pixbuf.width(), pixbuf.height());
+    let n = pixbuf.n_channels() as usize;
+    let src_stride = pixbuf.rowstride() as usize;
+    let has_alpha = pixbuf.has_alpha();
+    let format = if has_alpha { cairo::Format::ARgb32 } else { cairo::Format::Rgb24 };
+    let stride = format.stride_for_width(w as u32).map_err(failed)? as usize;
+    let bytes = pixbuf.read_pixel_bytes();
+    let mut data = vec![0u8; stride * h as usize];
+    for y in 0..h as usize {
+        let src = &bytes[y * src_stride..];
+        let dst = &mut data[y * stride..y * stride + w as usize * 4];
+        for (x, d) in dst.chunks_exact_mut(4).enumerate() {
+            let p = &src[x * n..x * n + n];
+            let a = if has_alpha { p[3] as u32 } else { 255 };
+            let pm = |c: u8| (c as u32 * a + 127) / 255;
+            let px = (a << 24) | (pm(p[0]) << 16) | (pm(p[1]) << 8) | pm(p[2]);
+            d.copy_from_slice(&px.to_ne_bytes());
+        }
+    }
+    cairo::ImageSurface::create_for_data(data, format, w, h, stride as i32).map_err(failed)
+}
+
+// --- formatos e nomes -------------------------------------------------------------
+
+/// Formato de gravação (nome do GdkPixbuf) e extensão para uma imagem de origem:
+/// JPEG, PNG e WebP mantêm o formato; os outros gravam PNG.
+pub fn output_format(source: &Path) -> (&'static str, Option<String>) {
+    let format = Pixbuf::file_info(source).and_then(|(f, _, _)| f.name()).map(|n| n.to_string());
+    let keep = match format.as_deref() {
+        Some("jpeg") => Some("jpeg"),
+        Some("png") => Some("png"),
+        Some("webp") if writable("webp") => Some("webp"),
+        _ => None,
+    };
+    match keep {
+        // Mantém a extensão original (.jpg, .JPEG, …).
+        Some(f) => (f, source.extension().map(|e| e.to_string_lossy().into_owned())),
+        None => ("png", Some("png".into())),
+    }
+}
+
+/// O GdkPixbuf sabe gravar este formato (o WebP depende de um módulo opcional)?
+pub fn writable(name: &str) -> bool {
+    Pixbuf::formats().iter().any(|f| f.name().as_deref() == Some(name) && f.is_writable())
+}
+
+/// Pode substituir-se o original (mesmo formato)?
+pub fn can_replace(source: &Path) -> bool {
+    let format = Pixbuf::file_info(source).and_then(|(f, _, _)| f.name()).map(|n| n.to_string());
+    matches!(format.as_deref(), Some("jpeg") | Some("png")) || (format.as_deref() == Some("webp") && writable("webp"))
+}
+
+/// `nome (editada).ext` ao lado do original; `nome (editada 2).ext`, … se já existir.
+pub fn copy_path(source: &Path) -> PathBuf {
+    let (_, ext) = output_format(source);
+    let dir = source.parent().unwrap_or(Path::new("."));
+    let stem = source.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    let name = |n: u32| {
+        let suffix = if n == 1 { "(editada)".to_string() } else { format!("(editada {n})") };
+        match &ext {
+            Some(e) => format!("{stem} {suffix}.{e}"),
+            None => format!("{stem} {suffix}"),
+        }
+    };
+    (1..).map(|n| dir.join(name(n))).find(|p| !p.exists()).unwrap()
+}
+
+/// Codifica no formato pedido.
+pub fn encode(image: &Rendered, format: &str) -> Result<Vec<u8>, ExportError> {
+    let pixbuf = image.to_pixbuf();
+    let options: &[(&str, &str)] = match format {
+        "jpeg" => &[("quality", JPEG_QUALITY)],
+        "webp" => &[("quality", JPEG_QUALITY)],
+        _ => &[],
+    };
+    pixbuf.save_to_bufferv(format, options).map_err(|e| failed(e.message()))
+}
+
+/// Escreve `data` em `dest` de forma atómica: temporário na mesma pasta, `fsync`
+/// e `rename`. Com `mode`, o ficheiro novo fica com essas permissões.
+pub fn write_atomic(dest: &Path, data: &[u8], mode: Option<u32>, cancel: &AtomicBool) -> Result<(), ExportError> {
+    let dir = dest.parent().unwrap_or(Path::new("."));
+    let name = dest.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let (tmp, mut file) = (0..100)
+        .find_map(|i| {
+            let tmp = dir.join(format!(".{name}.optic-{}-{i}.tmp", std::process::id()));
+            OpenOptions::new().write(true).create_new(true).open(&tmp).ok().map(|f| (tmp, f))
+        })
+        .ok_or_else(|| failed(format!("não foi possível escrever em {}", dir.display())))?;
+    let result = (|| {
+        file.write_all(data).map_err(failed)?;
+        if let Some(mode) = mode {
+            file.set_permissions(std::fs::Permissions::from_mode(mode)).map_err(failed)?;
+        }
+        file.sync_all().map_err(failed)?;
+        check(cancel)?;
+        std::fs::rename(&tmp, dest).map_err(failed)?;
+        // A entrada nova na pasta também tem de chegar ao disco.
+        if let Ok(d) = File::open(dir) {
+            let _ = d.sync_all();
+        }
+        Ok(())
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    result
+}
+
+/// Onde gravar.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Target {
+    /// Cópia ao lado do original (`copy_path`).
+    Copy,
+    /// Substitui o original (mesmo formato).
+    Replace,
+}
+
+/// Aplica a edição e grava. Devolve o caminho gravado.
+pub fn save(source: &Path, edit: &EditState, target: Target, cancel: &AtomicBool) -> Result<PathBuf, ExportError> {
+    let image = render(source, edit, cancel)?;
+    let (format, dest, mode) = match target {
+        Target::Copy => (output_format(source).0, copy_path(source), None),
+        Target::Replace => {
+            if !can_replace(source) {
+                return Err(failed("este formato não pode ser substituído; use Guardar cópia"));
+            }
+            let mode = std::fs::metadata(source).map(|m| m.permissions().mode() & 0o7777).ok();
+            (output_format(source).0, source.to_path_buf(), mode)
+        }
+    };
+    let data = encode(&image, format)?;
+    check(cancel)?;
+    write_atomic(&dest, &data, mode, cancel)?;
+    Ok(dest)
+}

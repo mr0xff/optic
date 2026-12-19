@@ -10,6 +10,7 @@
 //!        editor (abre o editor, v2 Fase 7), einfo, grab:<pega>:dx:dy (nw, n, ne, e, se, s, sw, w, move),
 //!        grabanim:<pega>:segundos, slideanim:segundos, aspect:<rótulo>, portrait:0|1,
 //!        nudge:dx:dy[:shift], straighten:graus (deslizador), actions:a,b,c (ativas e atalhos),
+//!        export:clip|copy|replace (v2 Fase 8, sem diálogo), exported (espera), clipimg, ls:pasta,
 //!        ou o nome de uma ação da janela (next, zoom-in, text-mode, copy, ...).
 //! Requer OPTIC_PKGDATADIR com optic.gresource.
 
@@ -115,6 +116,15 @@ fn main() -> glib::ExitCode {
                 let act = actions[i].as_str();
                 let canvas = win.canvas();
                 let overlay = win.ocr_overlay();
+                // "exported" repete-se até a exportação acabar.
+                if act == "exported" {
+                    if win.is_exporting() {
+                        return glib::ControlFlow::Continue;
+                    }
+                    println!("exported");
+                    index.set(i + 1);
+                    return glib::ControlFlow::Continue;
+                }
                 // "ocr" repete-se até haver caixas (máx. ~20 s).
                 if act == "ocr" {
                     if overlay.n_boxes() == 0 && win.is_ocr_busy() {
@@ -271,6 +281,29 @@ fn main() -> glib::ExitCode {
                         }
                     }
                     "einfo" => println!("einfo {}", edit_info(&win)),
+                    "export" => {
+                        use optic::window::ExportKind;
+                        let kind = match parts[1] {
+                            "clip" => ExportKind::Clipboard,
+                            "copy" => ExportKind::SaveCopy,
+                            "replace" => ExportKind::Replace,
+                            o => panic!("exportação desconhecida: {o}"),
+                        };
+                        win.export_edit(kind);
+                        println!("export {} a_exportar={}", parts[1], win.is_exporting());
+                    }
+                    "clipimg" => {
+                        win.clipboard().read_texture_async(gio::Cancellable::NONE, |res| match res {
+                            Ok(Some(t)) => println!("clipimg {}x{}", t.width(), t.height()),
+                            other => println!("clipimg nada {:?}", other.err().map(|e| e.to_string())),
+                        });
+                    }
+                    "ls" => {
+                        let mut names: Vec<String> = std::fs::read_dir(parts[1]).unwrap()
+                            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+                        names.sort();
+                        println!("ls {}", names.join(" | "));
+                    }
                     "actions" => {
                         // Estado das ações e respetivos atalhos.
                         let app = win.application().unwrap();

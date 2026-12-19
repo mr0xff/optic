@@ -3,6 +3,8 @@
 
 use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::time::Duration;
 
 use adw::prelude::*;
@@ -12,6 +14,7 @@ use gtk::{gdk, gio, glib};
 use crate::canvas::OpticCanvas;
 use crate::crop_overlay::CropOverlay;
 use crate::editor::{EditorPanel, STRAIGHTEN_STEP};
+use crate::export::{self, ExportError, Rendered, Target};
 use crate::folder::{list_images, sort_natural, IMAGE_SUFFIXES};
 use crate::loader::{ImageLoader, LoadResult};
 use crate::ocr::service::OcrService;
@@ -23,6 +26,22 @@ const SPINNER_DELAY: Duration = Duration::from_millis(300);
 const LOADER_CACHE_SIZE: usize = 2;
 /// Passo das setas no editor, em pixels do ecrã.
 const NUDGE_PX: f64 = 10.0;
+
+/// O que fazer com o resultado da edição.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum ExportKind {
+    /// Para a área de transferência.
+    Clipboard,
+    /// `nome (editada).ext` ao lado do original.
+    SaveCopy,
+    /// Por cima do original (depois de confirmar).
+    Replace,
+}
+
+enum ExportOutput {
+    Image(Rendered),
+    Saved(PathBuf),
+}
 
 mod imp {
     use super::*;
@@ -51,6 +70,10 @@ mod imp {
         #[template_child]
         pub editor_panel: TemplateChild<EditorPanel>,
         #[template_child]
+        pub export_status: TemplateChild<gtk::Box>,
+        #[template_child]
+        pub export_label: TemplateChild<gtk::Label>,
+        #[template_child]
         pub spinner: TemplateChild<gtk::Widget>,
         #[template_child]
         pub ocr_status: TemplateChild<gtk::Box>,
@@ -73,6 +96,8 @@ mod imp {
         pub ocr_image_id: Cell<u64>,
         /// Imagem cuja textura está no canvas.
         pub shown_image_id: Cell<u64>,
+        /// Exportação em curso (v2): sinal para a cancelar.
+        pub export_cancel: RefCell<Option<Arc<AtomicBool>>>,
     }
 
     #[glib::object_subclass]
@@ -210,18 +235,31 @@ impl OpticWindow {
                 let canvas = &w.imp().canvas;
                 if canvas.is_fit() { canvas.zoom_original(None) } else { canvas.reset_zoom() }
             })),
-            simple("copy", Box::new(|w| w.copy(w.imp().ocr_overlay.selected_text()))),
+            // Ctrl+C: no editor copia a imagem recortada; fora dele, o texto selecionado.
+            simple("copy", Box::new(|w| {
+                if w.is_editing() {
+                    w.export_edit(ExportKind::Clipboard);
+                } else {
+                    w.copy(w.imp().ocr_overlay.selected_text());
+                }
+            })),
             simple("copy-all", Box::new(|w| w.copy(w.imp().ocr_overlay.all_text()))),
             simple("select-all", Box::new(|w| w.imp().ocr_overlay.select_all())),
             simple("clear-selection", Box::new(|w| w.imp().ocr_overlay.clear_selection())),
             simple("escape", Box::new(|w| {
-                if w.is_editing() {
+                if w.is_exporting() {
+                    w.cancel_export();
+                } else if w.is_editing() {
                     w.close_editor(true);
                 } else {
                     w.imp().ocr_overlay.clear_selection();
                 }
             })),
             simple("edit", Box::new(|w| w.open_editor())),
+            simple("edit-copy", Box::new(|w| w.export_edit(ExportKind::Clipboard))),
+            simple("edit-save-copy", Box::new(|w| w.export_edit(ExportKind::SaveCopy))),
+            simple("edit-save-replace", Box::new(|w| w.confirm_replace())),
+            simple("export-cancel", Box::new(|w| w.cancel_export())),
             simple("edit-cancel", Box::new(|w| w.close_editor(true))),
             simple("edit-undo", Box::new(|w| w.imp().editor_panel.undo())),
             simple("edit-redo", Box::new(|w| w.imp().editor_panel.redo())),
@@ -260,6 +298,7 @@ impl OpticWindow {
         // Escape: cancela o editor ou limpa a seleção de texto.
         set_accels(app, "win.escape", &["Escape"]);
         set_accels(app, "win.edit", &["<primary>e"]);
+        set_accels(app, "win.edit-save-copy", &["<primary>s"]);
         set_accels(app, "win.edit-undo", &["<primary>z"]);
         set_accels(app, "win.edit-redo", &["<primary><shift>z", "<primary>y"]);
         set_accels(app, "win.edit-rotate-cw", &["<primary>r"]);
@@ -605,7 +644,8 @@ impl OpticWindow {
         let overlay = &self.imp().ocr_overlay;
         let active = overlay.is_active();
         let selected = active && overlay.has_selection();
-        self.action("copy").set_enabled(selected);
+        let can_copy_edit = self.is_editing() && !self.is_exporting();
+        self.action("copy").set_enabled(selected || can_copy_edit);
         self.action("copy-all").set_enabled(active);
         self.action("select-all").set_enabled(active);
         self.action("clear-selection").set_enabled(selected);
@@ -662,19 +702,28 @@ impl OpticWindow {
 
     fn update_edit_actions(&self) {
         let imp = self.imp();
+        let busy = self.is_exporting();
         let editing = self.is_editing();
         let has_image = imp.shown_image_id.get() != 0 && imp.canvas.texture().is_some();
         self.action("edit").set_enabled(has_image && !editing);
         self.action("text-mode").set_enabled(!editing);
         self.action("open").set_enabled(!editing);
+        // A exportar: a edição fica parada (o zoom continua).
+        let edit_ok = editing && !busy;
         for name in [
             "edit-cancel", "edit-reset", "edit-rotate-cw", "edit-rotate-ccw", "edit-flip-h", "edit-flip-v",
-            "edit-straighten-less", "edit-straighten-more",
+            "edit-straighten-less", "edit-straighten-more", "edit-copy", "edit-save-copy",
         ] {
-            self.action(name).set_enabled(editing);
+            self.action(name).set_enabled(edit_ok);
         }
-        self.action("edit-undo").set_enabled(editing && imp.editor_panel.can_undo());
-        self.action("edit-redo").set_enabled(editing && imp.editor_panel.can_redo());
+        let replace_ok = imp.current.borrow().as_deref().is_some_and(export::can_replace);
+        self.action("edit-save-replace").set_enabled(edit_ok && replace_ok);
+        self.action("export-cancel").set_enabled(busy);
+        self.action("edit-undo").set_enabled(edit_ok && imp.editor_panel.can_undo());
+        self.action("edit-redo").set_enabled(edit_ok && imp.editor_panel.can_redo());
+        imp.editor_panel.set_sensitive(!busy);
+        imp.crop_overlay.set_locked(busy);
+        self.update_text_actions();
     }
 
     /// Setas no editor: movem o recorte; com Shift, redimensionam-no. Na fase de
@@ -709,6 +758,110 @@ impl OpticWindow {
         self.add_controller(keys);
     }
 
+    // --- exportação (v2, Fase 8) ------------------------------------------------
+
+    pub fn is_exporting(&self) -> bool {
+        self.imp().export_cancel.borrow().is_some()
+    }
+
+    pub fn cancel_export(&self) {
+        if let Some(cancel) = self.imp().export_cancel.borrow().as_ref() {
+            cancel.store(true, Ordering::Relaxed);
+        }
+    }
+
+    /// "Substituir original" pede confirmação: não se pode anular.
+    fn confirm_replace(&self) {
+        let imp = self.imp();
+        let Some(path) = imp.current.borrow().clone() else { return };
+        if !self.is_editing() || self.is_exporting() {
+            return;
+        }
+        let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let dialog = adw::AlertDialog::new(
+            Some("Substituir o original?"),
+            Some(&format!("«{name}» vai ser substituída pela imagem editada. Não é possível anular.")),
+        );
+        dialog.add_responses(&[("cancel", "_Cancelar"), ("replace", "_Substituir")]);
+        dialog.set_response_appearance("replace", adw::ResponseAppearance::Destructive);
+        dialog.set_default_response(Some("cancel"));
+        dialog.set_close_response("cancel");
+        dialog.connect_response(None, glib::clone!(#[weak(rename_to = win)] self, move |_, response| {
+            if response == "replace" {
+                win.export_edit(ExportKind::Replace);
+            }
+        }));
+        dialog.present(Some(self));
+    }
+
+    /// Aplica a edição à imagem em resolução total numa thread (regra 4 da v2) e
+    /// copia-a ou grava-a. Substituir não pergunta nada aqui: ver `confirm_replace`.
+    pub fn export_edit(&self, kind: ExportKind) {
+        let imp = self.imp();
+        let (Some(edit), Some(path)) = (imp.editor_panel.present(), imp.current.borrow().clone()) else { return };
+        if self.is_exporting() {
+            return;
+        }
+        let cancel = Arc::new(AtomicBool::new(false));
+        imp.export_cancel.replace(Some(cancel.clone()));
+        imp.export_label.set_label(if kind == ExportKind::Clipboard { "A copiar…" } else { "A guardar…" });
+        imp.export_status.set_visible(true);
+        self.update_edit_actions();
+        let start_us = glib::monotonic_time();
+        let image_id = imp.shown_image_id.get();
+        glib::spawn_future_local(glib::clone!(#[weak(rename_to = win)] self, async move {
+            let job_path = path.clone();
+            let result = gio::spawn_blocking(move || match kind {
+                ExportKind::Clipboard => export::render(&job_path, &edit, &cancel).map(ExportOutput::Image),
+                ExportKind::SaveCopy => export::save(&job_path, &edit, Target::Copy, &cancel).map(ExportOutput::Saved),
+                ExportKind::Replace => export::save(&job_path, &edit, Target::Replace, &cancel).map(ExportOutput::Saved),
+            })
+            .await
+            .unwrap_or_else(|_| Err(ExportError::Failed("a exportação terminou de forma inesperada".into())));
+            if timing_enabled() {
+                eprintln!("optic: exportação ({kind:?}) em {:.0} ms", (glib::monotonic_time() - start_us) as f64 / 1000.0);
+            }
+            win.on_exported(kind, image_id, &path, result);
+        }));
+    }
+
+    fn on_exported(&self, kind: ExportKind, image_id: u64, path: &Path, result: Result<ExportOutput, ExportError>) {
+        let imp = self.imp();
+        imp.export_cancel.replace(None);
+        imp.export_status.set_visible(false);
+        self.update_edit_actions();
+        let same_image = image_id == imp.shown_image_id.get();
+        match result {
+            Ok(ExportOutput::Image(image)) => {
+                let texture = rendered_texture(&image);
+                self.clipboard().set_texture(&texture);
+                self.toast(&format!("Imagem copiada ({} × {})", image.width, image.height));
+            }
+            Ok(ExportOutput::Saved(saved)) => {
+                let name = saved.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                if same_image {
+                    self.close_editor(false);
+                }
+                if kind == ExportKind::Replace {
+                    // O ficheiro mudou (mtime novo): o carregador e o OCR leem-no de novo.
+                    if same_image {
+                        self.load(path);
+                    }
+                    self.toast(&format!("«{name}» foi substituída"));
+                } else {
+                    // Mostra a cópia; a pasta é lida de novo e já a inclui.
+                    self.open_file(&gio::File::for_path(&saved));
+                    self.toast(&format!("Guardada uma cópia: «{name}»"));
+                }
+            }
+            Err(ExportError::Cancelled) => {}
+            Err(ExportError::Failed(msg)) => {
+                let what = if kind == ExportKind::Clipboard { "copiar" } else { "guardar" };
+                self.toast(&format!("Não foi possível {what} a imagem: {msg}"));
+            }
+        }
+    }
+
     pub fn editor_panel(&self) -> EditorPanel {
         self.imp().editor_panel.get()
     }
@@ -741,4 +894,16 @@ impl OpticWindow {
     pub fn is_ocr_busy(&self) -> bool {
         self.imp().ocr_status.is_visible()
     }
+}
+
+/// Resultado da edição como textura (para a área de transferência).
+fn rendered_texture(image: &Rendered) -> gdk::Texture {
+    let (format, data, stride) = if image.has_alpha {
+        (gdk::MemoryFormat::R8g8b8a8, image.rgba.clone(), image.width as usize * 4)
+    } else {
+        let rgb: Vec<u8> = image.rgba.chunks_exact(4).flat_map(|p| [p[0], p[1], p[2]]).collect();
+        (gdk::MemoryFormat::R8g8b8, rgb, image.width as usize * 3)
+    };
+    gdk::MemoryTexture::new(image.width as i32, image.height as i32, format, &glib::Bytes::from_owned(data), stride)
+        .upcast()
 }

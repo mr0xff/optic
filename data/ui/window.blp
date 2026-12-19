@@ -85,6 +85,10 @@ template $OpticWindow: Adw.ApplicationWindow {
         name: "editor";
 
         child: Adw.HeaderBar {
+          // Modo de edição: sem os botões da janela, para a barra caber em 360 px.
+          show-start-title-buttons: false;
+          show-end-title-buttons: false;
+
           title-widget: Adw.WindowTitle editor_title {
             title: _("Editar");
           };
@@ -97,15 +101,14 @@ template $OpticWindow: Adw.ApplicationWindow {
             action-name: "win.edit-cancel";
           }
 
-          [end]
+          [start]
           Button {
-            label: _("_Repor");
-            use-underline: true;
-            tooltip-text: _("Voltar à imagem original");
-            action-name: "win.edit-reset";
+            icon-name: "edit-undo-symbolic";
+            tooltip-text: _("Anular (Ctrl+Z)");
+            action-name: "win.edit-undo";
           }
 
-          [end]
+          [start]
           Button {
             icon-name: "edit-redo-symbolic";
             tooltip-text: _("Refazer (Ctrl+Shift+Z)");
@@ -113,10 +116,24 @@ template $OpticWindow: Adw.ApplicationWindow {
           }
 
           [end]
+          Adw.SplitButton {
+            label: _("_Guardar");
+            use-underline: true;
+            tooltip-text: _("Guardar uma cópia (Ctrl+S)");
+            dropdown-tooltip: _("Mais opções para guardar");
+            action-name: "win.edit-save-copy";
+            menu-model: save_menu;
+
+            styles [
+              "suggested-action",
+            ]
+          }
+
+          [end]
           Button {
-            icon-name: "edit-undo-symbolic";
-            tooltip-text: _("Anular (Ctrl+Z)");
-            action-name: "win.edit-undo";
+            icon-name: "edit-copy-symbolic";
+            tooltip-text: _("Copiar a imagem recortada (Ctrl+C)");
+            action-name: "win.edit-copy";
           }
         };
       }
@@ -194,6 +211,39 @@ template $OpticWindow: Adw.ApplicationWindow {
               }
 
               [overlay]
+              Box export_status {
+                visible: false;
+                halign: center;
+                valign: end;
+                margin-bottom: 18;
+                spacing: 10;
+
+                styles [
+                  "osd",
+                  "toolbar",
+                  "ocr-status",
+                ]
+
+                Adw.Spinner {
+                  width-request: 16;
+                  height-request: 16;
+                }
+
+                Label export_label {
+                  label: _("A guardar…");
+                }
+
+                Button {
+                  label: _("Cancelar");
+                  action-name: "win.export-cancel";
+
+                  styles [
+                    "flat",
+                  ]
+                }
+              }
+
+              [overlay]
               Adw.Spinner spinner {
                 visible: false;
                 halign: center;
@@ -226,6 +276,20 @@ template $OpticWindow: Adw.ApplicationWindow {
       };
     };
   };
+}
+
+menu save_menu {
+  section {
+    item {
+      label: _("Guardar cópia");
+      action: "win.edit-save-copy";
+    }
+
+    item {
+      label: _("Substituir original…");
+      action: "win.edit-save-replace";
+    }
+  }
 }
 
 menu primary_menu {

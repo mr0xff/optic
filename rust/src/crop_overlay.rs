@@ -49,6 +49,8 @@ mod imp {
         pub drag: Cell<Option<(Handle, EditState)>>,
         /// Grelha de terços pedida de fora (deslizador de endireitar).
         pub grid: Cell<bool>,
+        /// Sem gestos (durante a exportação).
+        pub locked: Cell<bool>,
     }
 
     #[glib::object_subclass]
@@ -123,6 +125,17 @@ impl CropOverlay {
         self.queue_draw();
     }
 
+    /// Bloqueia os gestos sobre o recorte (o desenho continua).
+    pub fn set_locked(&self, locked: bool) {
+        self.imp().locked.set(locked);
+        if locked {
+            self.end_drag();
+            if let Some(canvas) = self.canvas() {
+                canvas.set_cursor_override(None);
+            }
+        }
+    }
+
     pub fn is_dragging(&self) -> bool {
         self.imp().drag.get().is_some()
     }
@@ -141,7 +154,7 @@ impl CropOverlay {
 
     /// Pega sob o ponto (widget): cantos primeiro, depois lados, depois o interior.
     pub fn handle_at(&self, x: f64, y: f64) -> Option<Handle> {
-        if !self.is_visible() {
+        if !self.is_visible() || self.imp().locked.get() {
             return None;
         }
         let r = self.crop_rect()?;
