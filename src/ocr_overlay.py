@@ -34,13 +34,54 @@ def rgba(red: float, green: float, blue: float, alpha: float) -> Gdk.RGBA:
     return color
 
 
-VEIL_COLOR = rgba(0.0, 0.0, 0.0, 0.45)
+VEIL_COLOR = rgba(0.0, 0.0, 0.0, 0.55)
 MASK_COLOR = rgba(0.0, 0.0, 0.0, 1.0)
-BOX_PADDING_PX = 2.0
-FILL_ALPHA = 0.12
-STROKE_ALPHA = 0.85
-STROKE_WIDTH = 1.5
-SELECTION_ALPHA = 0.45
+EDGE_COLOR = rgba(1.0, 1.0, 1.0, 0.35)
+SELECTION_ALPHA = 0.40
+CORNER_WEIGHT = math.sqrt(0.5)  # cónica com este peso = arco de circunferência a 90°
+
+
+def _clamp(value: float, low: float, high: float) -> float:
+    return max(low, min(high, value))
+
+
+def _unit(dx: float, dy: float, fallback: tuple[float, float]) -> tuple[float, float]:
+    length = math.hypot(dx, dy)
+    return (dx / length, dy / length) if length > 1e-6 else fallback
+
+
+def add_rounded_quad(builder: Gsk.PathBuilder, quad, pad_x: float, pad_top: float,
+                     pad_bottom: float, r_top: float, r_bottom: float) -> None:
+    """Acrescenta ao caminho o quadrilátero (no ecrã) alargado `pad_x` ao longo da
+    linha e `pad_top`/`pad_bottom` na perpendicular, com cantos arredondados."""
+    (x0, y0), (x1, y1), (x2, y2), (x3, y3) = quad
+    ux, uy = _unit(x1 - x0, y1 - y0, (1.0, 0.0))
+    vx, vy = _unit(x3 - x0, y3 - y0, (-uy, ux))
+    corners = [
+        (x0 - ux * pad_x - vx * pad_top, y0 - uy * pad_x - vy * pad_top),
+        (x1 + ux * pad_x - vx * pad_top, y1 + uy * pad_x - vy * pad_top),
+        (x2 + ux * pad_x + vx * pad_bottom, y2 + uy * pad_x + vy * pad_bottom),
+        (x3 - ux * pad_x + vx * pad_bottom, y3 - uy * pad_x + vy * pad_bottom),
+    ]
+    radii = (r_top, r_top, r_bottom, r_bottom)
+    points = []  # (entrada no canto, canto, saída do canto)
+    for i, (cx, cy) in enumerate(corners):
+        px, py = corners[i - 1]
+        nx, ny = corners[(i + 1) % 4]
+        r = min(radii[i], math.hypot(px - cx, py - cy) / 2, math.hypot(nx - cx, ny - cy) / 2)
+        ax, ay = _unit(px - cx, py - cy, (0.0, 0.0))
+        bx, by = _unit(nx - cx, ny - cy, (0.0, 0.0))
+        points.append(((cx + ax * r, cy + ay * r), (cx, cy), (cx + bx * r, cy + by * r)))
+    builder.move_to(*points[0][2])
+    for entry, corner, exit_ in points[1:] + points[:1]:
+        builder.line_to(*entry)
+        builder.conic_to(*corner, *exit_, CORNER_WEIGHT)
+    builder.close()
+
+
+def quad_height(quad) -> float:
+    (x0, y0), (x1, y1), (x2, y2), (x3, y3) = quad
+    return (math.hypot(x3 - x0, y3 - y0) + math.hypot(x2 - x1, y2 - y1)) / 2
 HIT_SLOP_PX = 4.0           # tolerância, em pixels do ecrã, para acertar numa palavra
 DRAG_THRESHOLD_PX = 3.0     # movimento mínimo para um clique passar a arrasto
 
@@ -242,31 +283,35 @@ class OcrOverlay(Gtk.Widget):
 
     # --- desenho -------------------------------------------------------------
 
-    def _widget_quad(self, quad, padding: float = BOX_PADDING_PX) -> list[tuple[float, float]]:
-        """Cantos no ecrã, afastados do centro `padding` pixels."""
+    def _lines_path(self) -> Gsk.Path:
+        """Pílulas por linha. As linhas do mesmo parágrafo prolongam-se até ao meio do
+        intervalo e mais `r` (o raio dos cantos nesse lado): sobrepõem-se o suficiente
+        para formar um só bloco, sem entalhes, com degraus arredondados."""
         to_widget = self._canvas.image_to_widget
-        points = [to_widget(x, y) for x, y in quad]
-        if padding <= 0:
-            return points
-        cx = sum(p[0] for p in points) / len(points)
-        cy = sum(p[1] for p in points) / len(points)
-        padded = []
-        for x, y in points:
-            dx, dy = x - cx, y - cy
-            length = math.hypot(dx, dy) or 1.0
-            pad = padding * math.sqrt(2)
-            padded.append((x + dx / length * pad, y + dy / length * pad))
-        return padded
+        scale = self._canvas.scale
+        builder = Gsk.PathBuilder.new()
+        for quad, above, below in self._layout.line_bands():
+            points = [to_widget(x, y) for x, y in quad]
+            h = quad_height(points)
+            pad_y = _clamp(0.25 * h, 2.0, 12.0)
+            pad_x = _clamp(0.45 * h, 3.0, 16.0)
+            radius = 0.3 * (h + 2 * pad_y)
+            joint = _clamp(0.2 * h, 2.0, 14.0)
+            pad_top, r_top = (pad_y, radius) if above is None else (above * scale / 2 + joint, joint)
+            pad_bottom, r_bottom = (pad_y, radius) if below is None else (below * scale / 2 + joint, joint)
+            add_rounded_quad(builder, points, pad_x, pad_top, pad_bottom, r_top, r_bottom)
+        return builder.to_path()
 
-    def _path(self, quads, padding: float = BOX_PADDING_PX) -> Gsk.Path:
+    def _selection_path(self, quads) -> Gsk.Path:
+        """Faixa da seleção, mais justa ao texto do que as pílulas."""
+        to_widget = self._canvas.image_to_widget
         builder = Gsk.PathBuilder.new()
         for quad in quads:
-            # Desenha o polígono, não o retângulo, por causa do texto inclinado.
-            first, *rest = self._widget_quad(quad, padding)
-            builder.move_to(*first)
-            for point in rest:
-                builder.line_to(*point)
-            builder.close()
+            points = [to_widget(x, y) for x, y in quad]
+            h = quad_height(points)
+            pad_y = _clamp(0.08 * h, 1.0, 4.0)
+            radius = 0.2 * (h + 2 * pad_y)
+            add_rounded_quad(builder, points, _clamp(0.12 * h, 1.0, 5.0), pad_y, pad_y, radius, radius)
         return builder.to_path()
 
     def do_snapshot(self, snapshot: Gtk.Snapshot) -> None:
@@ -277,10 +322,12 @@ class OcrOverlay(Gtk.Widget):
         x0, y0 = canvas.image_to_widget(0, 0)
         x1, y1 = canvas.image_to_widget(width, height)
         image_rect = Graphene.Rect().init(x0, y0, x1 - x0, y1 - y0)
-        boxes = self._layout.boxes
-        path = self._path([b.quad for b in boxes]) if boxes else None
+        layout = self._layout
+        # Pílulas por linha; as de linhas vizinhas fundem-se num bloco por parágrafo.
+        path = self._lines_path() if layout.boxes else None
 
-        # Véu sobre a imagem, recortado onde há palavras (máscara invertida).
+        # Véu sobre a imagem, recortado onde há texto (máscara invertida): o texto
+        # fica com o aspeto original e o resto escurece, como no Fotos do Windows.
         snapshot.push_mask(Gsk.MaskMode.INVERTED_ALPHA)
         if path is not None:
             snapshot.append_fill(path, Gsk.FillRule.WINDING, MASK_COLOR)
@@ -290,16 +337,15 @@ class OcrOverlay(Gtk.Widget):
 
         if path is None:
             return
-        accent = Adw.StyleManager.get_default().get_accent_color_rgba()
-        fill = accent.copy()
-        fill.alpha = FILL_ALPHA
-        stroke = accent.copy()
-        stroke.alpha = STROKE_ALPHA
-        snapshot.append_fill(path, Gsk.FillRule.WINDING, fill)
-        snapshot.append_stroke(path, Gsk.Stroke.new(STROKE_WIDTH), stroke)
+        # Contorno exterior subtil: desenhado só fora das pílulas, para não tocar no texto.
+        snapshot.push_mask(Gsk.MaskMode.INVERTED_ALPHA)
+        snapshot.append_fill(path, Gsk.FillRule.WINDING, MASK_COLOR)
+        snapshot.pop()
+        snapshot.append_stroke(path, Gsk.Stroke.new(2.0), EDGE_COLOR)
+        snapshot.pop()
 
         if self._selection is not None:
-            selected = accent.copy()
+            selected = Adw.StyleManager.get_default().get_accent_color_rgba().copy()
             selected.alpha = SELECTION_ALPHA
-            quads = self._layout.highlight_quads(self._selection)
-            snapshot.append_fill(self._path(quads), Gsk.FillRule.WINDING, selected)
+            quads = layout.highlight_quads(self._selection)
+            snapshot.append_fill(self._selection_path(quads), Gsk.FillRule.WINDING, selected)

@@ -16,13 +16,12 @@ use crate::canvas::OpticCanvas;
 use crate::ocr::TextBox;
 use crate::selection::{Quad, Selection, TextLayout};
 
-const VEIL_COLOR: gdk::RGBA = gdk::RGBA::new(0.0, 0.0, 0.0, 0.45);
+const VEIL_COLOR: gdk::RGBA = gdk::RGBA::new(0.0, 0.0, 0.0, 0.55);
 const MASK_COLOR: gdk::RGBA = gdk::RGBA::new(0.0, 0.0, 0.0, 1.0);
-const BOX_PADDING_PX: f64 = 2.0;
-const FILL_ALPHA: f32 = 0.12;
-const STROKE_ALPHA: f32 = 0.85;
-const STROKE_WIDTH: f32 = 1.5;
-const SELECTION_ALPHA: f32 = 0.45;
+const EDGE_COLOR: gdk::RGBA = gdk::RGBA::new(1.0, 1.0, 1.0, 0.35);
+const SELECTION_ALPHA: f32 = 0.40;
+/// Cónica com este peso = arco de circunferência a 90°.
+const CORNER_WEIGHT: f32 = std::f32::consts::FRAC_1_SQRT_2;
 /// Tolerância, em pixels do ecrã, para acertar numa palavra.
 const HIT_SLOP_PX: f64 = 4.0;
 /// Movimento mínimo para um clique passar a arrasto.
@@ -351,28 +350,42 @@ impl OcrOverlay {
 
     // --- desenho -------------------------------------------------------------
 
-    fn widget_quad(canvas: &OpticCanvas, quad: &Quad, padding: f64) -> [(f32, f32); 4] {
-        let points = quad.map(|(x, y)| canvas.image_to_widget(x as f64, y as f64));
-        let cx = points.iter().map(|p| p.0).sum::<f64>() / 4.0;
-        let cy = points.iter().map(|p| p.1).sum::<f64>() / 4.0;
-        points.map(|(x, y)| {
-            let (dx, dy) = (x - cx, y - cy);
-            let length = dx.hypot(dy).max(1e-9);
-            let pad = padding * std::f64::consts::SQRT_2;
-            ((x + dx / length * pad) as f32, (y + dy / length * pad) as f32)
+    fn to_widget(canvas: &OpticCanvas, quad: &Quad) -> [(f32, f32); 4] {
+        quad.map(|(x, y)| {
+            let (wx, wy) = canvas.image_to_widget(x as f64, y as f64);
+            (wx as f32, wy as f32)
         })
     }
 
-    fn path(canvas: &OpticCanvas, quads: &[Quad]) -> gsk::Path {
+    /// Pílulas por linha. As linhas do mesmo parágrafo prolongam-se até ao meio do
+    /// intervalo e mais `r` (o raio dos cantos nesse lado): sobrepõem-se o suficiente
+    /// para formar um só bloco, sem entalhes, com degraus arredondados.
+    fn lines_path(canvas: &OpticCanvas, layout: &TextLayout) -> gsk::Path {
+        let scale = canvas.scale() as f32;
+        let builder = gsk::PathBuilder::new();
+        for (quad, above, below) in layout.line_bands() {
+            let points = Self::to_widget(canvas, &quad);
+            let h = quad_height(&points);
+            let pad_y = (0.25 * h).clamp(2.0, 12.0);
+            let pad_x = (0.45 * h).clamp(3.0, 16.0);
+            let radius = 0.3 * (h + 2.0 * pad_y);
+            let joint = (0.2 * h).clamp(2.0, 14.0);
+            let side = |gap: Option<f32>| gap.map_or((pad_y, radius), |g| (g * scale / 2.0 + joint, joint));
+            let ((pad_top, r_top), (pad_bottom, r_bottom)) = (side(above), side(below));
+            add_rounded_quad(&builder, &points, pad_x, pad_top, pad_bottom, r_top, r_bottom);
+        }
+        builder.to_path()
+    }
+
+    /// Faixa da seleção, mais justa ao texto do que as pílulas.
+    fn selection_path(canvas: &OpticCanvas, quads: &[Quad]) -> gsk::Path {
         let builder = gsk::PathBuilder::new();
         for quad in quads {
-            // Desenha o polígono, não o retângulo, por causa do texto inclinado.
-            let [first, rest @ ..] = Self::widget_quad(canvas, quad, BOX_PADDING_PX);
-            builder.move_to(first.0, first.1);
-            for (x, y) in rest {
-                builder.line_to(x, y);
-            }
-            builder.close();
+            let points = Self::to_widget(canvas, quad);
+            let h = quad_height(&points);
+            let pad_y = (0.08 * h).clamp(1.0, 4.0);
+            let radius = 0.2 * (h + 2.0 * pad_y);
+            add_rounded_quad(&builder, &points, (0.12 * h).clamp(1.0, 5.0), pad_y, pad_y, radius, radius);
         }
         builder.to_path()
     }
@@ -387,10 +400,11 @@ impl OcrOverlay {
         let (x1, y1) = canvas.image_to_widget(w as f64, h as f64);
         let image_rect = graphene::Rect::new(x0 as f32, y0 as f32, (x1 - x0) as f32, (y1 - y0) as f32);
         let layout = self.imp().layout.borrow();
-        let quads: Vec<Quad> = layout.boxes.iter().map(|b| b.quad).collect();
-        let path = (!quads.is_empty()).then(|| Self::path(&canvas, &quads));
+        // Pílulas por linha; as de linhas vizinhas fundem-se num bloco por parágrafo.
+        let path = (!layout.is_empty()).then(|| Self::lines_path(&canvas, &layout));
 
-        // Véu sobre a imagem, recortado onde há palavras (máscara invertida).
+        // Véu sobre a imagem, recortado onde há texto (máscara invertida): o texto
+        // fica com o aspeto original e o resto escurece, como no Fotos do Windows.
         snapshot.push_mask(gsk::MaskMode::InvertedAlpha);
         if let Some(path) = &path {
             snapshot.append_fill(path, gsk::FillRule::Winding, &MASK_COLOR);
@@ -400,14 +414,68 @@ impl OcrOverlay {
         snapshot.pop();
 
         let Some(path) = path else { return };
-        let accent = adw::StyleManager::default().accent_color_rgba();
-        let with_alpha = |a: f32| gdk::RGBA::new(accent.red(), accent.green(), accent.blue(), a);
-        snapshot.append_fill(&path, gsk::FillRule::Winding, &with_alpha(FILL_ALPHA));
-        snapshot.append_stroke(&path, &gsk::Stroke::new(STROKE_WIDTH), &with_alpha(STROKE_ALPHA));
+        // Contorno exterior subtil: desenhado só fora das pílulas, para não tocar no texto.
+        snapshot.push_mask(gsk::MaskMode::InvertedAlpha);
+        snapshot.append_fill(&path, gsk::FillRule::Winding, &MASK_COLOR);
+        snapshot.pop();
+        snapshot.append_stroke(&path, &gsk::Stroke::new(2.0), &EDGE_COLOR);
+        snapshot.pop();
 
         if let Some(sel) = self.selection() {
-            let highlight = Self::path(&canvas, &layout.highlight_quads(sel));
-            snapshot.append_fill(&highlight, gsk::FillRule::Winding, &with_alpha(SELECTION_ALPHA));
+            let accent = adw::StyleManager::default().accent_color_rgba();
+            let color = gdk::RGBA::new(accent.red(), accent.green(), accent.blue(), SELECTION_ALPHA);
+            let highlight = Self::selection_path(&canvas, &layout.highlight_quads(sel));
+            snapshot.append_fill(&highlight, gsk::FillRule::Winding, &color);
         }
     }
+}
+
+fn unit(dx: f32, dy: f32, fallback: (f32, f32)) -> (f32, f32) {
+    let length = dx.hypot(dy);
+    if length > 1e-6 { (dx / length, dy / length) } else { fallback }
+}
+
+fn quad_height(q: &[(f32, f32); 4]) -> f32 {
+    ((q[3].0 - q[0].0).hypot(q[3].1 - q[0].1) + (q[2].0 - q[1].0).hypot(q[2].1 - q[1].1)) / 2.0
+}
+
+/// Acrescenta ao caminho o quadrilátero (no ecrã) alargado `pad_x` ao longo da
+/// linha e `pad_top`/`pad_bottom` na perpendicular, com cantos arredondados.
+fn add_rounded_quad(
+    builder: &gsk::PathBuilder,
+    q: &[(f32, f32); 4],
+    pad_x: f32,
+    pad_top: f32,
+    pad_bottom: f32,
+    r_top: f32,
+    r_bottom: f32,
+) {
+    let (ux, uy) = unit(q[1].0 - q[0].0, q[1].1 - q[0].1, (1.0, 0.0));
+    let (vx, vy) = unit(q[3].0 - q[0].0, q[3].1 - q[0].1, (-uy, ux));
+    let corners = [
+        (q[0].0 - ux * pad_x - vx * pad_top, q[0].1 - uy * pad_x - vy * pad_top),
+        (q[1].0 + ux * pad_x - vx * pad_top, q[1].1 + uy * pad_x - vy * pad_top),
+        (q[2].0 + ux * pad_x + vx * pad_bottom, q[2].1 + uy * pad_x + vy * pad_bottom),
+        (q[3].0 - ux * pad_x + vx * pad_bottom, q[3].1 - uy * pad_x + vy * pad_bottom),
+    ];
+    let radii = [r_top, r_top, r_bottom, r_bottom];
+    // (entrada no canto, canto, saída do canto)
+    let points: Vec<_> = (0..4)
+        .map(|i| {
+            let c = corners[i];
+            let p = corners[(i + 3) % 4];
+            let n = corners[(i + 1) % 4];
+            let r = radii[i].min((p.0 - c.0).hypot(p.1 - c.1) / 2.0).min((n.0 - c.0).hypot(n.1 - c.1) / 2.0);
+            let a = unit(p.0 - c.0, p.1 - c.1, (0.0, 0.0));
+            let b = unit(n.0 - c.0, n.1 - c.1, (0.0, 0.0));
+            ((c.0 + a.0 * r, c.1 + a.1 * r), c, (c.0 + b.0 * r, c.1 + b.1 * r))
+        })
+        .collect();
+    builder.move_to(points[0].2 .0, points[0].2 .1);
+    for i in [1, 2, 3, 0] {
+        let (entry, corner, exit) = points[i];
+        builder.line_to(entry.0, entry.1);
+        builder.conic_to(corner.0, corner.1, exit.0, exit.1, CORNER_WEIGHT);
+    }
+    builder.close();
 }
