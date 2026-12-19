@@ -24,7 +24,7 @@ conf.set('APP_ID', application_id)
 conf.set('VERSION', meson.project_version())
 
 desktop_file = configure_file(
-  input: 'io.github.USER.Optic.desktop.in',
+  input: 'io.github.mr0xff.Optic.desktop.in',
   output: application_id + '.desktop',
   configuration: conf,
   install: true,
@@ -32,7 +32,7 @@ desktop_file = configure_file(
 )
 
 metainfo_file = configure_file(
-  input: 'io.github.USER.Optic.metainfo.xml.in',
+  input: 'io.github.mr0xff.Optic.metainfo.xml.in',
   output: application_id + '.metainfo.xml',
   configuration: conf,
   install: true,
@@ -40,14 +40,16 @@ metainfo_file = configure_file(
 )
 
 install_data(
-  'io.github.USER.Optic.gschema.xml',
+  'io.github.mr0xff.Optic.gschema.xml',
   install_dir: datadir / 'glib-2.0' / 'schemas',
 )
 
 install_data(
-  'icons/hicolor/scalable/apps/io.github.USER.Optic.svg',
+  'icons/hicolor/scalable/apps/io.github.mr0xff.Optic.svg',
   install_dir: datadir / 'icons' / 'hicolor' / 'scalable' / 'apps',
 )
+
+install_man('optic.1')
 
 # Validações (Fase 5): meson test -C build
 desktop_validate = find_program('desktop-file-validate', required: false)

@@ -1,8 +1,215 @@
 Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
 Upstream-Name: optic
-Source: TODO
+Upstream-Contact: 0xff <workerhuman@protonmail.com>
+Source: https://github.com/mr0xff/optic
+Comment: rust/vendor contém as crates de que o Optic depende, copiadas por
+ "meson dist" (build-aux/dist-vendor.sh) para compilar sem acesso à rede.
+ Os autores de cada crate estão no Cargo.toml e nos ficheiros de licença da
+ respetiva pasta.
 
-# TODO: definir a licença do projeto (decisão em aberto no CLAUDE.md).
 Files: *
-Copyright: 2026 TODO
-License: TODO
+Copyright: 2026 0xff <workerhuman@protonmail.com>
+License: GPL-3+
+
+Files: debian/*
+Copyright: 2026 0xff <workerhuman@protonmail.com>
+License: GPL-3+
+
+Files:
+ rust/vendor/unicode-ident-1.0.27/*
+Copyright: the respective crate authors (see each crate's Cargo.toml)
+License: (MIT or Apache-2.0) and Unicode-3.0
+
+Files:
+ rust/vendor/target-lexicon-0.13.5/*
+Copyright: the respective crate authors (see each crate's Cargo.toml)
+License: Apache-2.0 with LLVM exception
+
+Files:
+ rust/vendor/cairo-rs-0.21.5/*
+ rust/vendor/cairo-sys-rs-0.21.5/*
+ rust/vendor/gdk-pixbuf-0.21.5/*
+ rust/vendor/gdk-pixbuf-sys-0.21.5/*
+ rust/vendor/gdk4-0.10.3/*
+ rust/vendor/gdk4-sys-0.10.3/*
+ rust/vendor/generic-array-0.14.7/*
+ rust/vendor/gio-0.21.5/*
+ rust/vendor/gio-sys-0.21.5/*
+ rust/vendor/glib-0.21.5/*
+ rust/vendor/glib-macros-0.21.5/*
+ rust/vendor/glib-sys-0.21.5/*
+ rust/vendor/gobject-sys-0.21.5/*
+ rust/vendor/graphene-rs-0.21.5/*
+ rust/vendor/graphene-sys-0.21.5/*
+ rust/vendor/gsk4-0.10.3/*
+ rust/vendor/gsk4-sys-0.10.3/*
+ rust/vendor/gtk4-0.10.3/*
+ rust/vendor/gtk4-macros-0.10.3/*
+ rust/vendor/gtk4-sys-0.10.3/*
+ rust/vendor/libadwaita-0.8.1/*
+ rust/vendor/libadwaita-sys-0.8.1/*
+ rust/vendor/memoffset-0.9.1/*
+ rust/vendor/pango-0.21.5/*
+ rust/vendor/pango-sys-0.21.5/*
+ rust/vendor/slab-0.4.12/*
+ rust/vendor/version-compare-0.2.2/*
+ rust/vendor/winnow-1.0.5/*
+ rust/vendor/zmij-1.0.23/*
+Copyright: the respective crate authors (see each crate's Cargo.toml)
+License: MIT
+
+Files:
+ rust/vendor/async-channel-2.5.0/*
+ rust/vendor/autocfg-1.5.2/*
+ rust/vendor/bitflags-2.13.2/*
+ rust/vendor/block-buffer-0.10.4/*
+ rust/vendor/cfg-expr-0.20.11/*
+ rust/vendor/cfg-if-1.0.5/*
+ rust/vendor/concurrent-queue-2.5.0/*
+ rust/vendor/cpufeatures-0.2.17/*
+ rust/vendor/crossbeam-utils-0.8.23/*
+ rust/vendor/crypto-common-0.1.7/*
+ rust/vendor/digest-0.10.7/*
+ rust/vendor/equivalent-1.0.3/*
+ rust/vendor/event-listener-5.4.2/*
+ rust/vendor/event-listener-strategy-0.5.4/*
+ rust/vendor/field-offset-0.3.6/*
+ rust/vendor/futures-channel-0.3.34/*
+ rust/vendor/futures-core-0.3.34/*
+ rust/vendor/futures-executor-0.3.34/*
+ rust/vendor/futures-io-0.3.34/*
+ rust/vendor/futures-macro-0.3.34/*
+ rust/vendor/futures-task-0.3.34/*
+ rust/vendor/futures-util-0.3.34/*
+ rust/vendor/hashbrown-0.17.2/*
+ rust/vendor/heck-0.5.0/*
+ rust/vendor/indexmap-2.15.0/*
+ rust/vendor/itoa-1.0.19/*
+ rust/vendor/libc-0.2.191/*
+ rust/vendor/parking-2.2.1/*
+ rust/vendor/pin-project-lite-0.2.19/*
+ rust/vendor/pkg-config-0.3.34/*
+ rust/vendor/proc-macro-crate-3.5.0/*
+ rust/vendor/proc-macro2-1.0.107/*
+ rust/vendor/quote-1.0.47/*
+ rust/vendor/rustc_version-0.4.1/*
+ rust/vendor/semver-1.0.28/*
+ rust/vendor/serde-1.0.230/*
+ rust/vendor/serde_core-1.0.230/*
+ rust/vendor/serde_derive-1.0.230/*
+ rust/vendor/serde_json-1.0.157/*
+ rust/vendor/serde_spanned-1.1.3/*
+ rust/vendor/sha2-0.10.9/*
+ rust/vendor/smallvec-1.16.6/*
+ rust/vendor/syn-2.0.119/*
+ rust/vendor/syn-3.0.10/*
+ rust/vendor/system-deps-7.0.8/*
+ rust/vendor/toml-1.2.3+spec-1.1.0/*
+ rust/vendor/toml_datetime-1.1.3+spec-1.1.0/*
+ rust/vendor/toml_edit-0.25.22+spec-1.1.0/*
+ rust/vendor/toml_parser-1.1.7+spec-1.1.0/*
+ rust/vendor/toml_writer-1.2.0+spec-1.1.0/*
+ rust/vendor/typenum-1.20.1/*
+ rust/vendor/version_check-0.9.5/*
+ rust/vendor/windows-link-0.2.1/*
+ rust/vendor/windows-sys-0.61.2/*
+Copyright: the respective crate authors (see each crate's Cargo.toml)
+License: MIT or Apache-2.0
+
+Files:
+ rust/vendor/memchr-2.8.4/*
+Copyright: the respective crate authors (see each crate's Cargo.toml)
+License: Unlicense or MIT
+
+License: GPL-3+
+ This program is free software: you can redistribute it and/or modify
+ it under the terms of the GNU General Public License as published by
+ the Free Software Foundation, either version 3 of the License, or
+ (at your option) any later version.
+ .
+ This program is distributed in the hope that it will be useful,
+ but WITHOUT ANY WARRANTY; without even the implied warranty of
+ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ GNU General Public License for more details.
+ .
+ On Debian systems, the complete text of the GNU General Public License
+ version 3 can be found in "/usr/share/common-licenses/GPL-3".
+
+License: Apache-2.0
+ On Debian systems, the complete text of the Apache License, Version 2.0
+ can be found in "/usr/share/common-licenses/Apache-2.0".
+
+License: Apache-2.0 with LLVM exception
+ Licensed under the Apache License, Version 2.0, with the LLVM Exception:
+ compiled object code may be redistributed without the attribution
+ requirements of sections 4(a), 4(b) and 4(d) of the License.
+ .
+ On Debian systems, the complete text of the Apache License, Version 2.0
+ can be found in "/usr/share/common-licenses/Apache-2.0".
+
+License: MIT
+ Permission is hereby granted, free of charge, to any person obtaining a copy
+ of this software and associated documentation files (the "Software"), to deal
+ in the Software without restriction, including without limitation the rights
+ to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ copies of the Software, and to permit persons to whom the Software is
+ furnished to do so, subject to the following conditions:
+ .
+ The above copyright notice and this permission notice shall be included in
+ all copies or substantial portions of the Software.
+ .
+ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+ THE SOFTWARE.
+
+License: Unicode-3.0
+ Permission is hereby granted, free of charge, to any person obtaining a copy
+ of data files and any associated documentation (the "Data Files") or
+ software and any associated documentation (the "Software") to deal in the
+ Data Files or Software without restriction, including without limitation the
+ rights to use, copy, modify, merge, publish, distribute, and/or sell copies
+ of the Data Files or Software, and to permit persons to whom the Data Files
+ or Software are furnished to do so, provided that either (a) this copyright
+ and permission notice appear with all copies of the Data Files or Software,
+ or (b) this copyright and permission notice appear in associated
+ Documentation.
+ .
+ THE DATA FILES AND SOFTWARE ARE PROVIDED "AS IS", WITHOUT WARRANTY OF ANY
+ KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+ MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT OF
+ THIRD PARTY RIGHTS. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR HOLDERS
+ INCLUDED IN THIS NOTICE BE LIABLE FOR ANY CLAIM, OR ANY SPECIAL INDIRECT OR
+ CONSEQUENTIAL DAMAGES, OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE,
+ DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER
+ TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE
+ OF THE DATA FILES OR SOFTWARE.
+
+License: Unlicense
+ This is free and unencumbered software released into the public domain.
+ .
+ Anyone is free to copy, modify, publish, use, compile, sell, or
+ distribute this software, either in source code form or as a compiled
+ binary, for any purpose, commercial or non-commercial, and by any
+ means.
+ .
+ In jurisdictions that recognize copyright laws, the author or authors
+ of this software dedicate any and all copyright interest in the
+ software to the public domain. We make this dedication for the benefit
+ of the public at large and to the detriment of our heirs and
+ successors. We intend this dedication to be an overt act of
+ relinquishment in perpetuity of all present and future rights to this
+ software under copyright law.
+ .
+ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+ EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+ MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+ IN NO EVENT SHALL THE AUTHORS BE LIABLE FOR ANY CLAIM, DAMAGES OR
+ OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE,
+ ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
+ OTHER DEALINGS IN THE SOFTWARE.
+ .
+ For more information, please refer to <https://unlicense.org/>

@@ -1,0 +1,36 @@
+.TH OPTIC 1 "2026-12-19" "optic 0.1.0" "Comandos do utilizador"
+.SH NOME
+optic \- visualizador de imagens que permite selecionar e copiar o texto das fotos
+.SH SINOPSE
+.B optic
+.RI [ imagem ...]
+.SH DESCRIÇÃO
+O
+.B optic
+abre a imagem indicada e permite navegar pelas restantes imagens da mesma pasta,
+ordenadas por nome natural. No modo texto
+.RB ( Ctrl+T )
+reconhece o texto da imagem com o Tesseract e permite selecioná-lo e copiá-lo.
+.SH ATALHOS
+.TP
+.BR "\(<-" " / " "\(->"
+Imagem anterior / seguinte.
+.TP
+.BR + " / " \- " / " 0 " / " 1
+Aproximar, afastar, ajustar à janela, tamanho real.
+.TP
+.B Ctrl+T
+Ativar ou desativar o modo texto.
+.TP
+.BR Ctrl+A " / " Ctrl+C " / " Ctrl+Shift+C
+Selecionar tudo, copiar a seleção, copiar todo o texto.
+.SH AMBIENTE
+.TP
+.B OPTIC_DEBUG_TIMING
+Escreve no erro padrão os tempos de arranque, de navegação e do OCR.
+.SH FICHEIROS
+.TP
+.I ~/.cache/optic/ocr/
+Cache dos resultados do OCR.
+.SH VER TAMBÉM
+.BR tesseract (1)

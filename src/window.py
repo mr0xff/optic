@@ -17,7 +17,7 @@ def timing_enabled() -> bool:
     return bool(GLib.getenv('OPTIC_DEBUG_TIMING'))
 
 
-@Gtk.Template(resource_path='/io/github/USER/Optic/ui/window.ui')
+@Gtk.Template(resource_path='/io/github/mr0xff/Optic/ui/window.ui')
 class OpticWindow(Adw.ApplicationWindow):
     __gtype_name__ = 'OpticWindow'
 

@@ -13,3 +13,6 @@ __pycache__/
 /debian/*.substvars
 /debian/*.log
 /debian/debhelper-build-stamp
+/rust/vendor/
+/debian/cargo_home/
+/_deb/

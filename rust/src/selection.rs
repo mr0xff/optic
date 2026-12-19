@@ -195,19 +195,79 @@ impl TextLayout {
         }
     }
 
-    /// Polígonos a pintar: cada palavra e o espaço até à seguinte na mesma linha.
-    pub fn highlight_quads(&self, sel: Selection) -> Vec<Quad> {
-        let mut quads = Vec::new();
-        for i in sel.start()..=sel.end() {
-            let q1 = self.boxes[i].quad;
-            quads.push(q1);
-            let next = i + 1;
-            if next <= sel.end() && self.line_of[next] == self.line_of[i] {
-                let q2 = self.boxes[next].quad;
-                quads.push([q1[1], q2[0], q2[3], q1[2]]);
-            }
+    /// Retângulo orientado que envolve as palavras `first..=last` (da mesma
+    /// linha), alinhado com a direção da linha inteira: acompanha texto inclinado
+    /// e tem a altura da linha, mesmo que as palavras nas pontas sejam baixas.
+    pub fn span_quad(&self, first: usize, last: usize) -> Quad {
+        let line = self.line_of(first);
+        // Direção da linha: soma das arestas superiores das palavras. Vem do motor
+        // (o Tesseract dá retângulos direitos; um motor que conheça a inclinação
+        // dá quadriláteros inclinados); estimá-la pelas posições das palavras
+        // inclinaria linhas direitas com palavras de alturas diferentes.
+        let (dx, dy) = self.boxes[line.first..=line.last]
+            .iter()
+            .fold((0.0f32, 0.0f32), |(dx, dy), b| (dx + b.quad[1].0 - b.quad[0].0, dy + b.quad[1].1 - b.quad[0].1));
+        let length = dx.hypot(dy);
+        let (ux, uy) = if length > 1e-6 { (dx / length, dy / length) } else { (1.0, 0.0) };
+        let (vx, vy) = (-uy, ux);
+        let (mut a0, mut a1, mut c0, mut c1) = (f32::INFINITY, f32::NEG_INFINITY, f32::INFINITY, f32::NEG_INFINITY);
+        for (x, y) in self.boxes[first..=last].iter().flat_map(|b| b.quad) {
+            let (a, c) = (x * ux + y * uy, x * vx + y * vy);
+            (a0, a1, c0, c1) = (a0.min(a), a1.max(a), c0.min(c), c1.max(c));
         }
-        quads
+        let point = |a: f32, c: f32| (a * ux + c * vx, a * uy + c * vy);
+        [point(a0, c0), point(a1, c0), point(a1, c1), point(a0, c1)]
+    }
+
+    /// Um quadrilátero por linha de texto: as zonas realçadas no modo texto.
+    pub fn line_quads(&self) -> Vec<Quad> {
+        self.lines.iter().map(|l| self.span_quad(l.first, l.last)).collect()
+    }
+
+    /// Se a linha `index` e a seguinte pertencem ao mesmo parágrafo, devolve o
+    /// intervalo entre elas (≥ 0, pixels da imagem), medido na perpendicular da
+    /// linha para funcionar com texto inclinado; senão None. O critério de
+    /// parágrafo é o de `text()`: mesmo bloco e intervalo ≤ PARAGRAPH_GAP × altura.
+    pub fn joined_to_next(&self, index: usize) -> Option<f32> {
+        let (a, b) = (self.lines.get(index)?, self.lines.get(index + 1)?);
+        if self.boxes[a.first].block != self.boxes[b.first].block {
+            return None;
+        }
+        let [a0, _, a2, a3] = self.span_quad(a.first, a.last);
+        let [b0, b1, _, _] = self.span_quad(b.first, b.last);
+        let (vx, vy) = (a3.0 - a0.0, a3.1 - a0.1);
+        let height = vx.hypot(vy);
+        if height <= 1e-6 {
+            return None;
+        }
+        let (vx, vy) = (vx / height, vy / height);
+        // do meio da base da linha de cima ao meio do topo da linha de baixo
+        let dx = (b0.0 + b1.0 - a3.0 - a2.0) / 2.0;
+        let dy = (b0.1 + b1.1 - a3.1 - a2.1) / 2.0;
+        let gap = dx * vx + dy * vy;
+        (gap <= PARAGRAPH_GAP * height).then_some(gap.max(0.0))
+    }
+
+    /// (quadrilátero, intervalo para a linha de cima, para a de baixo) por linha;
+    /// o intervalo é None quando a linha vizinha é de outro parágrafo.
+    pub fn line_bands(&self) -> Vec<(Quad, Option<f32>, Option<f32>)> {
+        self.line_quads()
+            .into_iter()
+            .enumerate()
+            .map(|(i, quad)| (quad, i.checked_sub(1).and_then(|p| self.joined_to_next(p)), self.joined_to_next(i)))
+            .collect()
+    }
+
+    /// Um quadrilátero por linha tocada pela seleção, da primeira à última palavra
+    /// selecionada nessa linha: uma faixa contínua, como num editor.
+    pub fn highlight_quads(&self, sel: Selection) -> Vec<Quad> {
+        self.lines
+            .iter()
+            .filter_map(|line| {
+                let (first, last) = (line.first.max(sel.start()), line.last.min(sel.end()));
+                (first <= last).then(|| self.span_quad(first, last))
+            })
+            .collect()
     }
 }
 
@@ -306,9 +366,43 @@ mod tests {
     }
 
     #[test]
-    fn highlight_bridges_gaps_on_same_line_only() {
-        let quads = layout().highlight_quads(Selection::new(0, 2));
-        assert_eq!(quads.len(), 4);
-        assert_eq!(quads[1], [(50.0, 10.0), (60.0, 10.0), (60.0, 30.0), (50.0, 30.0)]);
+    fn highlight_one_band_per_line() {
+        let l = layout();
+        assert_eq!(
+            l.highlight_quads(Selection::new(1, 2)),
+            [
+                [(60.0, 10.0), (120.0, 10.0), (120.0, 30.0), (60.0, 30.0)],
+                [(10.0, 40.0), (90.0, 40.0), (90.0, 60.0), (10.0, 60.0)],
+            ]
+        );
+        assert_eq!(l.highlight_quads(Selection::new(0, 1)), [[(10.0, 10.0), (120.0, 10.0), (120.0, 30.0), (10.0, 30.0)]]);
+    }
+
+    #[test]
+    fn line_quad_follows_tilted_word_quads() {
+        let mut b = bx("x", 0.0, 0.0, 10.0, 10.0, 1, 0, 1);
+        b.quad = [(0.0, 0.0), (10.0, -10.0), (20.0, 0.0), (10.0, 10.0)]; // rodada 45°
+        let q = TextLayout::new(vec![b]).line_quads()[0];
+        let expected = [(0.0, 0.0), (10.0, -10.0), (20.0, 0.0), (10.0, 10.0)];
+        for (p, e) in q.iter().zip(expected) {
+            assert!((p.0 - e.0).abs() < 1e-4 && (p.1 - e.1).abs() < 1e-4, "{q:?}");
+        }
+    }
+
+    #[test]
+    fn line_quad_covers_the_whole_line_height() {
+        // "em" (sem ascendentes) é mais baixa: o retângulo continua com a altura da linha
+        let l = TextLayout::new(vec![bx("Este", 0.0, 0.0, 40.0, 20.0, 1, 0, 1), bx("em", 50.0, 6.0, 20.0, 14.0, 1, 0, 2)]);
+        assert_eq!(l.line_quads(), [[(0.0, 0.0), (70.0, 0.0), (70.0, 20.0), (0.0, 20.0)]]);
+    }
+
+    #[test]
+    fn line_quads_and_bands() {
+        let l = layout();
+        assert_eq!(l.line_quads()[1], [(10.0, 40.0), (150.0, 40.0), (150.0, 60.0), (10.0, 60.0)]);
+        let joins: Vec<_> = l.line_bands().iter().map(|(_, a, b)| (*a, *b)).collect();
+        assert_eq!(joins, [(None, Some(10.0)), (Some(10.0), None), (None, None)]);
+        let far = TextLayout::new(vec![bx("a", 0.0, 0.0, 10.0, 20.0, 1, 0, 1), bx("b", 0.0, 100.0, 10.0, 20.0, 1, 1, 1)]);
+        assert!(far.line_bands().iter().all(|(_, a, b)| a.is_none() && b.is_none()));
     }
 }

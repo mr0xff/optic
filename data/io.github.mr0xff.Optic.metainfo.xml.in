@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>@APP_ID@</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+
+  <name>Optic</name>
+  <summary>Ver imagens e copiar o texto que contêm</summary>
+  <description>
+    <p>
+      O Optic abre fotos instantaneamente e permite selecionar e copiar o
+      texto contido nelas, diretamente sobre a imagem.
+    </p>
+    <ul>
+      <li>Zoom com a roda, o teclado ou a pinça do touchpad, e navegação pelas imagens da pasta</li>
+      <li>Orientação EXIF das fotos de telemóvel aplicada automaticamente</li>
+      <li>Reconhecimento de texto local com o Tesseract, sem enviar imagens para lado nenhum</li>
+      <li>Seleção de texto por arrasto, duplo e triplo clique, com cópia que mantém linhas e parágrafos</li>
+    </ul>
+  </description>
+
+  <developer id="io.github.mr0xff">
+    <name>0xff</name>
+  </developer>
+
+  <url type="homepage">https://github.com/mr0xff/optic</url>
+  <url type="bugtracker">https://github.com/mr0xff/optic/issues</url>
+  <url type="vcs-browser">https://github.com/mr0xff/optic</url>
+
+  <launchable type="desktop-id">@APP_ID@.desktop</launchable>
+  <provides>
+    <binary>optic</binary>
+    <mediatype>image/jpeg</mediatype>
+    <mediatype>image/png</mediatype>
+    <mediatype>image/webp</mediatype>
+    <mediatype>image/gif</mediatype>
+    <mediatype>image/tiff</mediatype>
+    <mediatype>image/bmp</mediatype>
+  </provides>
+
+  <screenshots>
+    <screenshot type="default">
+      <caption>Modo texto: as palavras reconhecidas ficam destacadas sobre a imagem</caption>
+      <image>https://raw.githubusercontent.com/mr0xff/optic/main/data/screenshots/modo-texto.png</image>
+    </screenshot>
+  </screenshots>
+
+  <branding>
+    <color type="primary" scheme_preference="light">#a8c7fa</color>
+    <color type="primary" scheme_preference="dark">#1c3a5e</color>
+  </branding>
+
+  <requires>
+    <display_length compare="ge">360</display_length>
+  </requires>
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+    <control>touch</control>
+  </supports>
+
+  <content_rating type="oars-1.1" />
+
+  <releases>
+    <release version="@VERSION@" date="2026-12-19">
+      <description>
+        <p>Primeira versão: visualizador com zoom e navegação, modo texto com OCR e seleção e cópia de texto.</p>
+      </description>
+    </release>
+  </releases>
+</component>
