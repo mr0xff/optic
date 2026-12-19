@@ -14,7 +14,8 @@ meson install -C build
 OPTIC_DEBUG_TIMING=1 _install/bin/optic foto.jpg
 ```
 
-`meson test -C build` corre os testes do motor OCR e valida `.desktop`, metainfo e GSettings.
+`meson test -C build` corre os testes do visualizador e do motor OCR e valida `.desktop`, metainfo e GSettings.
+Os resultados do OCR ficam em cache em `~/.cache/optic/ocr/` (chave: caminho, mtime, tamanho, motor e idiomas).
 Para a implementação Rust (Fase 4): `meson setup build -Dimpl=rust`.
 
 ## Estrutura
@@ -37,6 +38,7 @@ Para a implementação Rust (Fase 4): `meson setup build -Dimpl=rust`.
 | Ajustar à janela / tamanho real | `0` / `1` | Duplo clique alterna entre os dois |
 | Mover a imagem ampliada | — | Arrastar; roda (com `Shift` na horizontal) |
 | Abrir | `Ctrl+O` | Arrastar um ficheiro para a janela |
+| Modo texto (reconhecer e mostrar o texto) | `Ctrl+T` | Botão na barra superior |
 
 ## Medições
 
@@ -48,7 +50,9 @@ com uma imagem aberta e a seguinte já pré-carregada.
 | --- | --- | --- | --- | --- |
 | Primeiro frame visível | ≤ 400 ms | ~355 ms | Intel i5-6500, HD Graphics 530, 16 GB, Debian 13 | 2026-12-19 |
 | Mudar para a imagem seguinte (12 MP) | ≤ 250 ms | 45–70 ms (com pré-carregamento) | idem | 2026-12-19 |
-| Memória com uma foto de 12 MP aberta | ≤ 250 MB | ~221 MB (pico 254 MB) | idem | 2026-12-19 |
+| Memória com uma foto de 12 MP aberta | ≤ 250 MB | ~223 MB (pico 254 MB) | idem | 2026-12-19 |
+| OCR de uma página A4 a 300 dpi | ≤ 3 s | ~0,94 s (Tesseract 5.5, `por+eng`, 3 threads) | idem | 2026-12-19 |
+| Frames perdidos ao fazer zoom durante o OCR | 0 | 0 (180 frames a 16,7 ms; o único de 33 ms também ocorre sem OCR) | idem | 2026-12-19 |
 
 Repartição do primeiro frame: ~205 ms até a janela começar a ser criada (interpretador, PyGObject,
 GTK ~105 ms, `Adw.init` ~70 ms), ~60 ms até ao `map` (inicialização do renderer), ~45 ms de

@@ -154,11 +154,11 @@ Cada fase só fecha quando todos os critérios de conclusão passam; a seguinte 
    - [x] Setas e deslizar mudam para a imagem anterior/seguinte, ordenadas por nome natural
    - [x] Tempo até ao primeiro frame medido e registado no README
 2. **Fase 2 — Deteção e desenho (Python).** OCR em segundo plano e caixas desenhadas por cima da imagem.
-   - [ ] Botão e atalho (`Ctrl+T`) ativam o modo texto; o OCR só é carregado nesse momento ou após o primeiro frame
-   - [ ] Caixas alinhadas com o texto em qualquer nível de zoom e tamanho de janela
-   - [ ] Fazer zoom durante o OCR não perde frames
-   - [ ] Resultados guardados em cache por imagem (caminho + mtime)
-   - [ ] Testes do motor passam contra `tests/fixtures`
+   - [x] Botão e atalho (`Ctrl+T`) ativam o modo texto; o OCR só é carregado nesse momento ou após o primeiro frame
+   - [x] Caixas alinhadas com o texto em qualquer nível de zoom e tamanho de janela
+   - [x] Fazer zoom durante o OCR não perde frames
+   - [x] Resultados guardados em cache por imagem (caminho + mtime)
+   - [x] Testes do motor passam contra `tests/fixtures`
 3. **Fase 3 — Interação estilo Fotos do Windows (Python).** Seleção de texto por clique e arrasto.
    - [ ] Cursor `text` sobre palavras; clique e arrasto selecionam por ordem de leitura (bloco → linha → palavra)
    - [ ] Duplo clique seleciona a palavra, triplo clique a linha
