@@ -8,6 +8,10 @@
 //!
 //! Gravar escreve primeiro num ficheiro temporário na mesma pasta e só no fim
 //! faz `rename`: um original nunca fica meio escrito.
+//!
+//! Os metadados (EXIF, XMP, IPTC: data, câmara, GPS…) passam do original para o
+//! ficheiro gravado com o gexiv2, com a orientação a 1 (os píxeis já vão
+//! rodados), as dimensões novas e sem a miniatura antiga.
 
 use std::fs::{File, OpenOptions};
 use std::io::Write;
@@ -243,6 +247,19 @@ pub fn encode(image: &Rendered, format: &str) -> Result<Vec<u8>, ExportError> {
 /// Escreve `data` em `dest` de forma atómica: temporário na mesma pasta, `fsync`
 /// e `rename`. Com `mode`, o ficheiro novo fica com essas permissões.
 pub fn write_atomic(dest: &Path, data: &[u8], mode: Option<u32>, cancel: &AtomicBool) -> Result<(), ExportError> {
+    write_atomic_with(dest, data, mode, cancel, &|_| {})
+}
+
+/// Como `write_atomic`, com `finish` a mexer no temporário antes do `fsync`.
+/// `finish` pode trocar o ficheiro (o exiv2 grava à parte e faz `rename`), por
+/// isso o temporário é reaberto depois.
+fn write_atomic_with(
+    dest: &Path,
+    data: &[u8],
+    mode: Option<u32>,
+    cancel: &AtomicBool,
+    finish: &dyn Fn(&Path),
+) -> Result<(), ExportError> {
     let dir = dest.parent().unwrap_or(Path::new("."));
     let name = dest.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let (tmp, mut file) = (0..100)
@@ -253,6 +270,10 @@ pub fn write_atomic(dest: &Path, data: &[u8], mode: Option<u32>, cancel: &Atomic
         .ok_or_else(|| failed(format!("não foi possível escrever em {}", dir.display())))?;
     let result = (|| {
         file.write_all(data).map_err(failed)?;
+        drop(file);
+        check(cancel)?;
+        finish(&tmp);
+        let file = OpenOptions::new().write(true).open(&tmp).map_err(failed)?;
         if let Some(mode) = mode {
             file.set_permissions(std::fs::Permissions::from_mode(mode)).map_err(failed)?;
         }
@@ -295,6 +316,49 @@ pub fn save(source: &Path, edit: &EditState, target: Target, cancel: &AtomicBool
     };
     let data = encode(&image, format)?;
     check(cancel)?;
-    write_atomic(&dest, &data, mode, cancel)?;
+    let (width, height) = (image.width, image.height);
+    write_atomic_with(&dest, &data, mode, cancel, &|tmp| {
+        // Sem metadados a imagem continua certa: um erro aqui não impede gravar.
+        if let Err(e) = copy_metadata(source, tmp, width, height) {
+            eprintln!("optic: metadados de {} não copiados: {e}", source.display());
+            let _ = std::fs::write(tmp, &data);
+        }
+    })?;
     Ok(dest)
+}
+
+/// Inicializa o gexiv2 uma vez por processo, antes de qualquer thread usar o XMP.
+pub fn init_metadata() {
+    static INIT: std::sync::Once = std::sync::Once::new();
+    INIT.call_once(|| {
+        let _ = rexiv2::initialize();
+        rexiv2::set_log_level(rexiv2::LogLevel::MUTE);
+    });
+}
+
+/// Etiquetas com a largura e a altura da imagem, se o original as tiver.
+const WIDTH_TAGS: [&str; 4] =
+    ["Exif.Photo.PixelXDimension", "Exif.Image.ImageWidth", "Xmp.exif.PixelXDimension", "Xmp.tiff.ImageWidth"];
+const HEIGHT_TAGS: [&str; 4] =
+    ["Exif.Photo.PixelYDimension", "Exif.Image.ImageLength", "Xmp.exif.PixelYDimension", "Xmp.tiff.ImageLength"];
+
+/// Copia EXIF, XMP e IPTC de `source` para `dest` (já gravado), com orientação 1,
+/// as dimensões `width`×`height` e sem miniatura (mostraria a imagem por editar).
+/// Formatos sem metadados (GIF, BMP…) não copiam nada.
+pub fn copy_metadata(source: &Path, dest: &Path, width: u32, height: u32) -> Result<(), String> {
+    init_metadata();
+    let Ok(meta) = rexiv2::Metadata::new_from_path(source) else { return Ok(()) };
+    if !(meta.has_exif() || meta.has_xmp() || meta.has_iptc()) {
+        return Ok(());
+    }
+    meta.set_orientation(rexiv2::Orientation::Normal);
+    for (tags, value) in [(WIDTH_TAGS, width), (HEIGHT_TAGS, height)] {
+        for tag in tags {
+            if meta.has_tag(tag) {
+                meta.set_tag_numeric(tag, value as i32).map_err(|e| e.to_string())?;
+            }
+        }
+    }
+    meta.erase_thumbnail();
+    meta.save_to_file(dest).map_err(|e| e.to_string())
 }

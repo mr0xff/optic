@@ -10,6 +10,7 @@ Build-Depends:
  rustc (>= 1.85),
  libgtk-4-dev (>= 4.18),
  libadwaita-1-dev (>= 1.7),
+ libgexiv2-dev,
  libglib2.0-bin,
  desktop-file-utils,
  appstream,
