@@ -3,4 +3,4 @@ optic (0.1.0-1) unstable; urgency=medium
   * Initial release: GTK4/Libadwaita image viewer with OCR text selection
     (Rust implementation).
 
- -- 0xff <workerhuman@protonmail.com>  Sat, 19 Dec 2026 10:09:05 +0100
+ -- Cristo Muaco <workerhuman@protonmail.com>  Sat, 19 Dec 2026 10:09:05 +0100

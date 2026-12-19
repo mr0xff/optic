@@ -1,7 +1,7 @@
 Source: optic
 Section: graphics
 Priority: optional
-Maintainer: 0xff <workerhuman@protonmail.com>
+Maintainer: Cristo Muaco <workerhuman@protonmail.com>
 Build-Depends:
  debhelper-compat (= 13),
  meson,
