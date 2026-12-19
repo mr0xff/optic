@@ -7,6 +7,9 @@ export CARGO_HOME = $(CURDIR)/debian/cargo_home
 export CARGO_NET_OFFLINE = true
 # Informação de depuração para o pacote -dbgsym (o dh_strip separa-a do binário).
 export CARGO_PROFILE_RELEASE_DEBUG = true
+# Os testes de fixtures verificam o texto reconhecido, mas não o tempo do OCR:
+# numa máquina de build ocupada o OCR fica mais lento sem estar errado.
+export OPTIC_TEST_NO_TIMING = 1
 
 %:
 	dh $@ --buildsystem=meson

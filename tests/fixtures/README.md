@@ -12,7 +12,8 @@ Cada caso é um `nome.json` que aponta para a imagem:
 ```
 
 `words` lista as palavras em ordem de leitura (bloco → linha → palavra); `min_ratio` é a fração
-mínima de coincidência (`difflib.SequenceMatcher`). `max_seconds` e `oriented_size` são opcionais.
+mínima de coincidência (`difflib.SequenceMatcher`). `max_seconds` e `oriented_size` são opcionais; `max_seconds` não é verificado com
+`OPTIC_TEST_NO_TIMING=1`, que o build do pacote Debian define (`debian/rules`).
 
 | Caso | O que verifica |
 | --- | --- |
