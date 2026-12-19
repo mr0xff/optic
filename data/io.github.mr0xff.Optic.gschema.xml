@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <schemalist gettext-domain="optic">
-  <schema id="io.github.USER.Optic" path="/io/github/USER/Optic/">
+  <schema id="io.github.mr0xff.Optic" path="/io/github/mr0xff/Optic/">
     <!-- Motor e idiomas por omissão: decisões em aberto (ver CLAUDE.md) -->
     <key name="ocr-engine" type="s">
       <choices>

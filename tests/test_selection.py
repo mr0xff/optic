@@ -78,13 +78,31 @@ class LayoutTest(unittest.TestCase):
                  box('c', 0, 100, 10, 20, 1, 2, 1)]
         self.assertEqual(TextLayout(words).text(), 'a\nb\n\nc')
 
-    def test_highlight_bridges_gaps_on_same_line_only(self):
-        quads = self.layout.highlight_quads(Selection(0, 2))
-        # 3 palavras + 1 ponte (Olá→mundo); mundo→segunda muda de linha, sem ponte
-        self.assertEqual(len(quads), 4)
-        bridge = quads[1]
-        self.assertEqual(bridge, ((50, 10), (60, 10), (60, 30), (50, 30)))
+    def test_highlight_one_band_per_line(self):
+        quads = self.layout.highlight_quads(Selection(1, 2))
+        # "mundo" (linha 0) e "segunda" (linha 1): uma faixa por linha
+        self.assertEqual(quads, [((60, 10), (120, 10), (120, 30), (60, 30)),
+                                 ((10, 40), (90, 40), (90, 60), (10, 60))])
+        self.assertEqual(self.layout.highlight_quads(Selection(0, 1)),
+                         [((10, 10), (120, 10), (120, 30), (10, 30))])
 
+    def test_line_bands_join_lines_of_a_paragraph(self):
+        bands = self.layout.line_bands()
+        # linhas 0 e 1 do bloco 1 juntas (intervalo de 10 px); "Fim" é outro bloco
+        self.assertEqual([(above, below) for _, above, below in bands],
+                         [(None, 10.0), (10.0, None), (None, None)])
+        gap = TextLayout([box('a', 0, 0, 10, 20, 1, 0, 1), box('b', 0, 100, 10, 20, 1, 1, 1)])
+        self.assertEqual([(a, b) for _, a, b in gap.line_bands()], [(None, None), (None, None)])
+
+    def test_line_quad_covers_the_whole_line_height(self):
+        # "em" (sem ascendentes) é mais baixa: o retângulo continua com a altura da linha
+        layout = TextLayout([box('Este', 0, 0, 40, 20, 1, 0, 1), box('em', 50, 6, 20, 14, 1, 0, 2)])
+        self.assertEqual(layout.line_quads(), [((0, 0), (70, 0), (70, 20), (0, 20))])
+
+    def test_line_quads(self):
+        quads = self.layout.line_quads()
+        self.assertEqual(len(quads), 3)
+        self.assertEqual(quads[1], ((10, 40), (150, 40), (150, 60), (10, 60)))
 
 if __name__ == '__main__':
     unittest.main()

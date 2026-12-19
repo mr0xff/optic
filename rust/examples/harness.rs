@@ -48,7 +48,7 @@ fn main() -> glib::ExitCode {
     gio::resources_register(&gio::Resource::load(PathBuf::from(datadir).join("optic.gresource")).unwrap());
 
     let app = adw::Application::builder()
-        .application_id("io.github.USER.OpticTest")
+        .application_id("io.github.mr0xff.OpticTest")
         .flags(gio::ApplicationFlags::NON_UNIQUE)
         .build();
     let t0 = glib::monotonic_time();

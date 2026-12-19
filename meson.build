@@ -11,7 +11,7 @@ python = import('python')
 # ID da aplicação: decisão em aberto (ver CLAUDE.md). Se mudar, atualizar também
 # o prefixo em data/optic.gresource.xml, o nome e o id de data/*.gschema.xml
 # e o caminho do template em src/window.py.
-application_id = 'io.github.USER.Optic'
+application_id = 'io.github.mr0xff.Optic'
 
 prefix = get_option('prefix')
 bindir = prefix / get_option('bindir')

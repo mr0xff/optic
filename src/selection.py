@@ -8,6 +8,7 @@ tudo o que está entre as duas *pela ordem de leitura*, não por retângulo.
 Todas as coordenadas são da imagem orientada (as mesmas das caixas).
 """
 
+import math
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
@@ -184,19 +185,75 @@ class TextLayout:
 
     # --- destaque ---------------------------------------------------------------
 
-    def highlight_quads(self, selection: Selection) -> list[tuple]:
-        """Polígonos a pintar: cada palavra e o espaço até à seguinte na mesma linha.
+    def span_quad(self, first: int, last: int) -> tuple:
+        """Retângulo orientado que envolve as palavras `first`..`last` (da mesma
+        linha), alinhado com a direção da linha inteira: acompanha texto inclinado
+        e tem a altura da linha, mesmo que as palavras nas pontas sejam baixas."""
+        line = self.line_of(first)
+        # Direção da linha: soma das arestas superiores das palavras. Vem do motor
+        # (o Tesseract dá retângulos direitos; um motor que conheça a inclinação
+        # dá quadriláteros inclinados); estimá-la pelas posições das palavras
+        # inclinaria linhas direitas com palavras de alturas diferentes.
+        dx = sum(self.boxes[i].quad[1][0] - self.boxes[i].quad[0][0] for i in range(line.first, line.last + 1))
+        dy = sum(self.boxes[i].quad[1][1] - self.boxes[i].quad[0][1] for i in range(line.first, line.last + 1))
+        length = math.hypot(dx, dy)
+        ux, uy = (dx / length, dy / length) if length > 1e-6 else (1.0, 0.0)
+        vx, vy = -uy, ux
+        points = [p for i in range(first, last + 1) for p in self.boxes[i].quad]
+        along = [x * ux + y * uy for x, y in points]
+        across = [x * vx + y * vy for x, y in points]
+        a0, a1, c0, c1 = min(along), max(along), min(across), max(across)
 
-        Assim a seleção aparece como uma faixa contínua por linha, como num
-        editor, e acompanha texto inclinado (usa os 4 cantos de cada caixa).
-        """
+        def point(a: float, c: float) -> tuple[float, float]:
+            return (a * ux + c * vx, a * uy + c * vy)
+
+        return (point(a0, c0), point(a1, c0), point(a1, c1), point(a0, c1))
+
+    def line_quads(self) -> list[tuple]:
+        """Um quadrilátero por linha de texto: as zonas realçadas no modo texto."""
+        return [self.span_quad(line.first, line.last) for line in self.lines]
+
+    def joined_to_next(self, index: int) -> float | None:
+        """Se a linha `index` e a seguinte pertencem ao mesmo parágrafo, devolve o
+        intervalo entre elas (≥ 0, pixels da imagem), medido na perpendicular da
+        linha para funcionar com texto inclinado; senão None. O critério de
+        parágrafo é o de `text()`: mesmo bloco e intervalo ≤ PARAGRAPH_GAP × altura."""
+        if index < 0 or index + 1 >= len(self.lines):
+            return None
+        a, b = self.lines[index], self.lines[index + 1]
+        if self.boxes[a.first].block != self.boxes[b.first].block:
+            return None
+        (a0, a1, a2, a3) = self.span_quad(a.first, a.last)
+        (b0, b1, _, _) = self.span_quad(b.first, b.last)
+        vx, vy = a3[0] - a0[0], a3[1] - a0[1]
+        height = math.hypot(vx, vy)
+        if height <= 1e-6:
+            return None
+        vx, vy = vx / height, vy / height
+        # do meio da base da linha de cima ao meio do topo da linha de baixo
+        dx = (b0[0] + b1[0] - a3[0] - a2[0]) / 2
+        dy = (b0[1] + b1[1] - a3[1] - a2[1]) / 2
+        gap = dx * vx + dy * vy
+        if gap > PARAGRAPH_GAP * height:
+            return None
+        return max(gap, 0.0)
+
+    def line_bands(self) -> list[tuple[tuple, float | None, float | None]]:
+        """(quadrilátero, intervalo para a linha de cima, para a de baixo) por linha;
+        o intervalo é None quando a linha vizinha é de outro parágrafo."""
+        bands = []
+        for i, quad in enumerate(self.line_quads()):
+            above = self.joined_to_next(i - 1) if i > 0 else None
+            bands.append((quad, above, self.joined_to_next(i)))
+        return bands
+
+    def highlight_quads(self, selection: Selection) -> list[tuple]:
+        """Um quadrilátero por linha tocada pela seleção, da primeira à última
+        palavra selecionada nessa linha: uma faixa contínua, como num editor."""
         quads = []
-        for i in range(selection.start, selection.end + 1):
-            box = self.boxes[i]
-            quads.append(box.quad)
-            nxt = i + 1
-            if nxt <= selection.end and self._line_of[nxt] == self._line_of[i]:
-                q1, q2 = box.quad, self.boxes[nxt].quad
-                # canto superior direito → superior esquerdo da seguinte → inferiores
-                quads.append((q1[1], q2[0], q2[3], q1[2]))
+        for line in self.lines:
+            first = max(line.first, selection.start)
+            last = min(line.last, selection.end)
+            if first <= last:
+                quads.append(self.span_quad(first, last))
         return quads

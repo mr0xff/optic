@@ -1,30 +1,38 @@
 Source: optic
 Section: graphics
 Priority: optional
-Maintainer: TODO <todo@example.org>
+Maintainer: 0xff <workerhuman@protonmail.com>
 Build-Depends:
  debhelper-compat (= 13),
  meson,
  blueprint-compiler,
- python3,
+ cargo,
+ rustc (>= 1.85),
+ libgtk-4-dev (>= 4.18),
+ libadwaita-1-dev (>= 1.7),
  libglib2.0-bin,
  desktop-file-utils,
  appstream,
-Standards-Version: 4.7.0
+Standards-Version: 4.7.2
+Homepage: https://github.com/mr0xff/optic
+Vcs-Browser: https://github.com/mr0xff/optic
+Vcs-Git: https://github.com/mr0xff/optic.git
 Rules-Requires-Root: no
 
 Package: optic
-Architecture: all
+Architecture: any
 Depends:
  ${misc:Depends},
- ${python3:Depends},
- python3-gi,
- gir1.2-gtk-4.0,
- gir1.2-adw-1,
+ ${shlibs:Depends},
 Recommends:
  tesseract-ocr,
- tesseract-ocr-por,
  tesseract-ocr-eng,
+ tesseract-ocr-por,
 Description: image viewer that lets you select and copy text in photos
  Optic is a GTK4/Libadwaita image viewer that opens photos instantly and
- recognizes the text inside them, so it can be selected and copied.
+ recognizes the text inside them, so it can be selected and copied, as in
+ a text editor.
+ .
+ Text recognition runs locally with Tesseract; images never leave the
+ computer. It supports zoom with touchpad gestures, EXIF orientation and
+ browsing through the images of a folder.

@@ -28,6 +28,20 @@ OPTIC_DEBUG_TIMING=1 _install-rust/bin/optic foto.jpg
 Para verificar a interface sem rato nem ecrã à frente, `rust/examples/harness.rs` arranca a janela dentro
 do processo e executa ações (capturas, zoom, seleção, área de transferência); ver o comentário no topo.
 
+## Pacote Debian
+
+O pacote usa a implementação Rust e compila sem rede a partir do tarball de `meson dist`, que inclui
+as crates em `rust/vendor` (`build-aux/dist-vendor.sh`). Requer `debhelper devscripts lintian` além
+das dependências da Fase 4.
+
+```bash
+build-aux/make-deb.sh            # parte do último commit; resultado em _deb/
+sudo apt install ./_deb/optic_0.1.0-1_amd64.deb
+xdg-mime default io.github.mr0xff.Optic.desktop image/jpeg image/png image/webp image/gif image/tiff image/bmp
+```
+
+O script corre `dpkg-buildpackage -us -uc` sobre o tarball e falha se o `lintian` encontrar erros.
+
 ## Estrutura
 
 | Pasta | Conteúdo |
@@ -36,6 +50,7 @@ do processo e executa ações (capturas, zoom, seleção, área de transferênci
 | `src/` | Implementação Python (Fases 1–3) |
 | `rust/` | Implementação Rust (Fase 4) |
 | `tests/` | Testes do motor OCR e fixtures partilhadas |
+| `build-aux/` | Scripts de `meson dist` (crates vendorizadas) e de geração do `.deb` |
 | `debian/` | Empacotamento (Fase 5) |
 
 ## Utilização
