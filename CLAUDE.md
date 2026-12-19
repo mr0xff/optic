@@ -175,7 +175,7 @@ A v2 é desenvolvida só em Rust; o modelo de edição é puro e testável, como
 | Ação | Teclado | Rato / touchpad |
 | --- | --- | --- |
 | Abrir o editor | `Ctrl+E` | Botão "Editar" na barra superior |
-| Rodar 90° (direita / esquerda) | `Ctrl+R` / `Ctrl+Shift+R` | Botões no painel |
+| Rodar 90° (direita / esquerda) | `Ctrl+R` / `Ctrl+Shift+R` (fora do editor rodam e guardam logo o ficheiro: JPEG só muda a orientação EXIF, sem perdas) | Botões no painel |
 | Espelhar (horizontal / vertical) | — | Botões no painel |
 | Endireitar | `[` / `]` (±0,5°) | Deslizador −45°…45°, com grelha de terços durante o arrasto |
 | Recortar | Setas movem a área; `Shift`+setas redimensionam | Arrastar as 8 pegas ou o interior da área |
