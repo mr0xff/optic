@@ -10,6 +10,7 @@ só é preciso voltar a correr isto se o texto ou o formato das fixtures mudar.
 
 import json
 import math
+import random
 import struct
 from pathlib import Path
 
@@ -35,6 +36,13 @@ PAGE_BLOCKS = [
 
 SIGN_LINES = ['SAÍDA DE EMERGÊNCIA', 'Mantenha esta porta', 'sempre desimpedida']
 TILTED_LINES = ['Texto ligeiramente inclinado', 'para testar o alinhamento', 'das caixas de cada palavra']
+# Dados inventados: o cartão imita só o aspeto de um documento (texto pequeno sobre um padrão).
+CARD_LINES = [
+    ('1.', 'MARQUES', True), ('2.', 'SRA ANA RITA', True), ('3.', '12.03.1990 LISBOA', False),
+    ('4a.', '05.06.2023  4c. IMT', False), ('4b.', '05.06.2038', False), ('5.', 'MARQU900312AR7XK 11', False),
+    ('8.', 'RUA DAS FLORES 27, PORTO,', False), ('', '4050 265', False), ('9.', 'AM/B/BE', True),
+]
+CARD_ROWS = [115, 147, 213, 245, 277, 309, 437, 467, 533]
 
 
 def wrap(cr: cairo.Context, text: str, width: float) -> list[str]:
@@ -114,6 +122,102 @@ def tilted() -> tuple[cairo.ImageSurface, list[str]]:
     return surf, ' '.join(TILTED_LINES).split()
 
 
+def card_photo() -> tuple[GdkPixbuf.Pixbuf, list[str]]:
+    """Foto de telemóvel (1500×2000) de um cartão com padrão de segurança colorido,
+    texto pequeno e escuro, desfocada (desenhada a 1/3 e ampliada)."""
+    w, h, k = 1500, 2000, 1 / 3
+    surf = cairo.ImageSurface(cairo.FORMAT_RGB24, round(w * k), round(h * k))
+    cr = cairo.Context(surf)
+    cr.scale(k, k)
+    table = cairo.LinearGradient(0, 0, w, h)
+    table.add_color_stop_rgb(0, 0.90, 0.90, 0.89)
+    table.add_color_stop_rgb(1, 0.84, 0.84, 0.83)
+    cr.set_source(table)
+    cr.paint()
+    shadow = cairo.RadialGradient(0, h * 0.85, 50, 0, h * 0.85, 900)
+    shadow.add_color_stop_rgba(0, 0, 0, 0, 0.25)
+    shadow.add_color_stop_rgba(1, 0, 0, 0, 0)
+    cr.set_source(shadow)
+    cr.paint()
+
+    cx, cy, cw, ch, r = 315, 770, 920, 580, 22
+    cr.new_sub_path()
+    cr.arc(cx + cw - r, cy + r, r, -math.pi / 2, 0)
+    cr.arc(cx + cw - r, cy + ch - r, r, 0, math.pi / 2)
+    cr.arc(cx + r, cy + ch - r, r, math.pi / 2, math.pi)
+    cr.arc(cx + r, cy + r, r, math.pi, 3 * math.pi / 2)
+    cr.close_path()
+    card = cairo.LinearGradient(cx, cy, cx + cw, cy + ch)
+    card.add_color_stop_rgb(0, 0.78, 0.84, 0.95)
+    card.add_color_stop_rgb(0.5, 0.92, 0.82, 0.90)
+    card.add_color_stop_rgb(1, 0.90, 0.80, 0.88)
+    cr.set_source(card)
+    cr.fill_preserve()
+    cr.save()
+    cr.clip()
+    cr.set_line_width(0.8)
+    cr.set_source_rgba(0.55, 0.40, 0.75, 0.55)
+    for i in range(140):
+        y0 = cy + i * 5
+        cr.move_to(cx, y0)
+        for x in range(0, cw + 10, 10):
+            cr.line_to(cx + x, y0 + 6 * math.sin(x / 37 + i / 5))
+        cr.stroke()
+    cr.set_source_rgba(0.85, 0.40, 0.55, 0.5)
+    for radius in range(60, 700, 9):
+        cr.arc(cx + cw * 0.95, cy + ch * 0.6, radius, 0, 2 * math.pi)
+        cr.stroke()
+    cr.select_font_face('DejaVu Sans', cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
+    cr.set_font_size(26)
+    cr.set_source_rgba(0.8, 0.4, 0.5, 0.18)
+    cr.translate(cx + 620, cy + 420)
+    cr.rotate(-0.5)
+    for i in range(8):
+        cr.move_to(-200, i * 30)
+        cr.show_text('CARTAOCARTAOCARTAOCARTAO')
+    cr.restore()
+    cr.set_source_rgb(0.35, 0.35, 0.37)
+    cr.rectangle(cx + 55, cy + 150, 200, 235)
+    cr.fill()
+
+    cr.set_source_rgb(0.08, 0.20, 0.55)
+    cr.select_font_face('DejaVu Sans', cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
+    cr.set_font_size(62)
+    cr.move_to(cx + 70, cy + 78)
+    cr.show_text('PT')
+    cr.set_font_size(30)
+    cr.move_to(cx + 200, cy + 52)
+    cr.show_text('CARTA DE CONDUÇÃO')
+    words = ['PT', 'CARTA', 'DE', 'CONDUÇÃO']
+    for (num, text, bold), y in zip(CARD_LINES, CARD_ROWS):
+        cr.set_source_rgb(0.25, 0.22, 0.25)
+        cr.select_font_face('DejaVu Sans', cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL)
+        cr.set_font_size(17)
+        cr.move_to(cx + 285, cy + y)
+        cr.show_text(num)
+        cr.set_source_rgb(0.28, 0.25, 0.30)
+        cr.select_font_face('DejaVu Sans', cairo.FONT_SLANT_NORMAL,
+                            cairo.FONT_WEIGHT_BOLD if bold else cairo.FONT_WEIGHT_NORMAL)
+        cr.set_font_size(22)
+        cr.move_to(cx + 330, cy + y)
+        cr.show_text(text)
+        words += ([num] if num else []) + text.split()
+
+    # Ruído de sensor (determinista).
+    surf.flush()
+    data, stride = surf.get_data(), surf.get_stride()
+    rng = random.Random(4)
+    sw, sh = surf.get_width(), surf.get_height()
+    for _ in range(int(sw * sh * 0.02)):
+        i = rng.randrange(sh) * stride + rng.randrange(sw) * 4
+        d = rng.randint(-18, 18)
+        for c in range(3):
+            data[i + c] = max(0, min(255, data[i + c] + d))
+    surf.mark_dirty()
+    photo = to_pixbuf(surf).scale_simple(w, h, GdkPixbuf.InterpType.BILINEAR)
+    return photo, words
+
+
 def to_pixbuf(surf: cairo.ImageSurface) -> GdkPixbuf.Pixbuf:
     tmp = HERE / '.tmp.png'
     surf.write_to_png(str(tmp))
@@ -151,6 +255,11 @@ def main() -> None:
     surf, words = tilted()
     surf.write_to_png(str(HERE / 'inclinado.png'))
     write_case('inclinado', 'inclinado.png', words, min_ratio=0.8)
+
+    # Cartão numa foto: texto pequeno sobre um padrão colorido, desfocado e comprimido.
+    photo, words = card_photo()
+    photo.savev(str(HERE / 'cartao-foto.jpg'), 'jpeg', ['quality'], ['50'])
+    write_case('cartao-foto', 'cartao-foto.jpg', words, min_ratio=0.6)
     print('fixtures geradas em', HERE)
 
 

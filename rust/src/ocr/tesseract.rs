@@ -139,7 +139,6 @@ impl TesseractEngine {
     }
 
     pub fn recognize_prepared(&self, image: &PreparedImage) -> Result<Vec<TextBox>, OcrError> {
-        let source = image.path.as_ref().map(|p| p.to_string_lossy().into_owned()).unwrap_or_else(|| "stdin".into());
         let mut cmd = if which("nice").is_some() {
             let mut c = Command::new("nice");
             c.args(["-n", "10", "tesseract"]);
@@ -147,9 +146,9 @@ impl TesseractEngine {
         } else {
             Command::new("tesseract")
         };
-        cmd.args([source.as_str(), "stdout", "-l", &self.languages, "--psm", "3", "tsv"])
+        cmd.args(["stdin", "stdout", "-l", &self.languages, "--psm", "3", "tsv"])
             .env("OMP_THREAD_LIMIT", self.threads.to_string())
-            .stdin(if image.data.is_some() { Stdio::piped() } else { Stdio::null() })
+            .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
 
@@ -161,12 +160,12 @@ impl TesseractEngine {
             child
         };
         // Escrever a imagem numa thread à parte para nunca bloquear com os pipes cheios.
-        let writer = match (child.stdin.take(), image.data.clone()) {
-            (Some(mut stdin), Some(data)) => Some(std::thread::spawn(move || {
+        let writer = child.stdin.take().map(|mut stdin| {
+            let data = image.data.clone();
+            std::thread::spawn(move || {
                 let _ = stdin.write_all(&data);
-            })),
-            _ => None,
-        };
+            })
+        });
         let output = child.wait_with_output();
         if let Some(w) = writer {
             let _ = w.join();

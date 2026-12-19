@@ -19,3 +19,4 @@ mínima de coincidência (`difflib.SequenceMatcher`). `max_seconds` e `oriented_
 | `pagina-a4` | Página A4 a 300 dpi (2480×3508), texto a ~11 pt; tempo ≤ 3 s |
 | `aviso-exif6` | Foto gravada deitada com orientação EXIF 6; as caixas têm de vir em coordenadas da imagem direita (1600×1200) |
 | `inclinado` | Texto rodado 4° |
+| `cartao-foto` | Foto (1500×2000) de um cartão com dados inventados: texto pequeno e escuro sobre um padrão colorido, desfocado e em JPEG de qualidade 50 |
