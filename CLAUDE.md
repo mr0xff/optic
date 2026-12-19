@@ -170,10 +170,10 @@ Cada fase só fecha quando todos os critérios de conclusão passam; a seguinte 
    - [ ] Paridade funcional com a versão Python (lista de verificação das Fases 1–3)
    - [ ] Primeiro frame ≤ 150 ms medido em hardware de referência (i5-6500/HD 530: ~230 ms; uma janela Adwaita vazia já demora ~195 ms, ver README)
 5. **Fase 5 — Empacotamento Debian.** Pacote `.deb` instalável e Optic disponível como app predefinida para imagens.
-   - [ ] `dpkg-buildpackage` gera o pacote sem avisos do `lintian` de severidade erro
-   - [ ] `.desktop` declara `image/jpeg`, `image/png`, `image/webp`, `image/gif`, `image/tiff`, `image/bmp`
-   - [ ] `desktop-file-validate` e `appstreamcli validate` passam
-   - [ ] Optic aparece em Definições → Aplicações predefinidas e `xdg-mime default` funciona
+   - [x] `dpkg-buildpackage` gera o pacote sem avisos do `lintian` de severidade erro (`build-aux/make-deb.sh`)
+   - [x] `.desktop` declara `image/jpeg`, `image/png`, `image/webp`, `image/gif`, `image/tiff`, `image/bmp`
+   - [x] `desktop-file-validate` e `appstreamcli validate` passam
+   - [x] Optic aparece em Definições → Aplicações predefinidas e `xdg-mime default` funciona (registado para os 6 tipos segundo `gio mime`; `xdg-mime default` testado numa configuração à parte)
 
 ## Riscos e decisões em aberto
 
