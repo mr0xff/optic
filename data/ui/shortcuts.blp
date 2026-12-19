@@ -22,6 +22,12 @@ ShortcutsWindow help_overlay {
       }
 
       ShortcutsShortcut {
+        title: C_("shortcut window", "Imagem anterior/seguinte");
+        subtitle: C_("shortcut window", "Deslizar com dois dedos no touchpad");
+        shortcut-type: gesture_two_finger_swipe_left;
+      }
+
+      ShortcutsShortcut {
         title: C_("shortcut window", "Abrir imagem");
         accelerator: "<Primary>o";
       }
@@ -43,6 +49,17 @@ ShortcutsWindow help_overlay {
       ShortcutsShortcut {
         title: C_("shortcut window", "Ajustar à janela");
         accelerator: "0";
+      }
+
+      ShortcutsShortcut {
+        title: C_("shortcut window", "Tamanho real");
+        accelerator: "1";
+      }
+
+      ShortcutsShortcut {
+        title: C_("shortcut window", "Zoom");
+        subtitle: C_("shortcut window", "Ctrl + roda do rato ou pinça no touchpad");
+        shortcut-type: gesture_pinch;
       }
     }
 

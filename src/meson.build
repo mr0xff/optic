@@ -22,6 +22,8 @@ install_data(
   'window.py',
   'canvas.py',
   'loader.py',
+  'exif.py',
+  'folder.py',
   'ocr_overlay.py',
   install_dir: moduledir,
 )

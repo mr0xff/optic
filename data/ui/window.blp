@@ -4,11 +4,17 @@ using Adw 1;
 template $OpticWindow: Adw.ApplicationWindow {
   default-width: 1000;
   default-height: 700;
+  width-request: 360;
+  height-request: 294;
   title: _("Optic");
 
   content: Adw.ToolbarView {
     [top]
     Adw.HeaderBar header_bar {
+      title-widget: Adw.WindowTitle window_title {
+        title: _("Optic");
+      };
+
       [start]
       Button {
         icon-name: "go-previous-symbolic";
@@ -37,18 +43,80 @@ template $OpticWindow: Adw.ApplicationWindow {
         tooltip-text: _("Modo texto (Ctrl+T)");
         action-name: "win.text-mode";
       }
+
+      [end]
+      Button zoom_button {
+        tooltip-text: _("Alternar entre ajustar à janela e tamanho real");
+        action-name: "win.zoom-toggle";
+
+        styles [
+          "flat",
+          "numeric",
+        ]
+      }
     }
 
-    content: Overlay {
-      child: $OpticCanvas canvas {
-        hexpand: true;
-        vexpand: true;
-      };
+    content: Adw.ToastOverlay toast_overlay {
+      child: Stack stack {
+        transition-type: crossfade;
 
-      [overlay]
-      $OpticOcrOverlay ocr_overlay {
-        visible: false;
-      }
+        StackPage {
+          name: "empty";
+
+          child: Adw.StatusPage {
+            icon-name: "image-x-generic-symbolic";
+            title: _("Nenhuma imagem aberta");
+            description: _("Abra uma imagem ou arraste-a para esta janela");
+
+            child: Button {
+              label: _("_Abrir…");
+              use-underline: true;
+              halign: center;
+              action-name: "win.open";
+
+              styles [
+                "pill",
+                "suggested-action",
+              ]
+            };
+          };
+        }
+
+        StackPage {
+          name: "image";
+
+          child: Overlay {
+            child: $OpticCanvas canvas {
+              hexpand: true;
+              vexpand: true;
+            };
+
+            [overlay]
+            $OpticOcrOverlay ocr_overlay {
+              visible: false;
+            }
+
+            [overlay]
+            Adw.Spinner spinner {
+              visible: false;
+              halign: center;
+              valign: center;
+              width-request: 48;
+              height-request: 48;
+              can-target: false;
+            }
+          };
+        }
+
+        StackPage {
+          name: "error";
+
+          child: Adw.StatusPage error_page {
+            icon-name: "image-missing-symbolic";
+            title: _("Não foi possível abrir a imagem");
+          };
+        }
+      };
     };
   };
 }

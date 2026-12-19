@@ -1,8 +1,11 @@
-test(
-  'ocr-engine',
-  python.find_installation('python3'),
-  args: ['-m', 'unittest', '-v', 'test_ocr_engine'],
-  workdir: meson.current_source_dir(),
-  env: ['PYTHONPATH=' + meson.project_source_root()],
-  timeout: 120,
-)
+python3 = python.find_installation('python3')
+
+foreach name : ['test_viewer', 'test_ocr_engine']
+  test(
+    name.substring(5).replace('_', '-'),
+    python3,
+    args: ['-m', 'unittest', '-v', 'tests.' + name],
+    workdir: meson.project_source_root(),
+    timeout: 120,
+  )
+endforeach
