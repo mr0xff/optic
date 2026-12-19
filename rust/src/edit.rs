@@ -426,11 +426,50 @@ impl EditState {
     /// Matriz O → ecrã do canvas: edição, depois a região visível começa em
     /// (0, 0), escala do zoom e deslocamento.
     pub fn display_matrix(&self, whole: bool, scale: f64, offset: (f64, f64)) -> Affine {
+        self.matrix().then(&self.view_matrix(whole, scale, offset))
+    }
+
+    /// Matriz F → ecrã: a região visível começa em (0, 0), escala e deslocamento.
+    /// O recorte (alinhado em F) continua alinhado no ecrã.
+    pub fn view_matrix(&self, whole: bool, scale: f64, offset: (f64, f64)) -> Affine {
         let view = self.view_rect(whole);
-        self.matrix()
-            .then(&Affine::translate(-view.x, -view.y))
+        Affine::translate(-view.x, -view.y)
             .then(&Affine::scale(scale, scale))
             .then(&Affine::translate(offset.0, offset.1))
+    }
+
+    /// Arrasta uma pega do recorte (ou o interior) por (dx, dy) em F, a partir do
+    /// recorte `start`. Mantém a proporção fixa, o lado mínimo `min` e o recorte
+    /// dentro da imagem: o movimento para no limite e continua a deslizar pelo
+    /// eixo que ainda tem espaço.
+    pub fn drag_crop(&self, handle: Handle, start: Rect, dx: f64, dy: f64, min: f64) -> Self {
+        let ratio = self.aspect_ratio(self.aspect);
+        let min = min.max(MIN_CROP);
+        let target = |dx: f64, dy: f64| resize_rect(handle, start, dx, dy, ratio, min);
+        let fits = |dx: f64, dy: f64| self.contains(&target(dx, dy));
+        let mut next = *self;
+        next.crop_auto = false;
+        if !self.contains(&start) {
+            next.crop = self.shrink_to_fit(target(dx, dy));
+            return next;
+        }
+        // Maior fração do movimento que cabe; depois cada eixo sozinho.
+        let largest = |from: f64, ok: &dyn Fn(f64) -> bool| {
+            if ok(1.0) {
+                return 1.0;
+            }
+            let (mut lo, mut hi) = (from, 1.0);
+            for _ in 0..40 {
+                let mid = (lo + hi) / 2.0;
+                if ok(mid) { lo = mid } else { hi = mid }
+            }
+            lo
+        };
+        let t = largest(0.0, &|t| fits(dx * t, dy * t));
+        let tx = largest(t, &|u| fits(dx * u, dy * t));
+        let ty = largest(t, &|u| fits(dx * tx, dy * u));
+        next.crop = target(dx * tx, dy * ty);
+        next
     }
 
     /// Deslocamento que põe o ponto `point` (espaço O) no ponto `widget` do ecrã,
@@ -438,6 +477,172 @@ impl EditState {
     pub fn offset_keeping(&self, whole: bool, scale: f64, point: (f64, f64), widget: (f64, f64)) -> (f64, f64) {
         let (dx, dy) = self.display_matrix(whole, scale, (0.0, 0.0)).apply(point.0, point.1);
         (widget.0 - dx, widget.1 - dy)
+    }
+}
+
+/// Parte do recorte agarrada pelo rato: um canto, um lado ou o interior.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Handle {
+    Move,
+    N,
+    S,
+    E,
+    W,
+    NE,
+    NW,
+    SE,
+    SW,
+}
+
+impl Handle {
+    /// Lados que a pega move: (esquerdo, direito, cima, baixo).
+    fn edges(self) -> (bool, bool, bool, bool) {
+        use Handle::*;
+        match self {
+            Move => (true, true, true, true),
+            N => (false, false, true, false),
+            S => (false, false, false, true),
+            E => (false, true, false, false),
+            W => (true, false, false, false),
+            NE => (false, true, true, false),
+            NW => (true, false, true, false),
+            SE => (false, true, false, true),
+            SW => (true, false, false, true),
+        }
+    }
+
+    pub fn is_corner(self) -> bool {
+        matches!(self, Handle::NE | Handle::NW | Handle::SE | Handle::SW)
+    }
+
+    /// Nome do cursor CSS.
+    pub fn cursor(self) -> &'static str {
+        use Handle::*;
+        match self {
+            Move => "move",
+            N => "n-resize",
+            S => "s-resize",
+            E => "e-resize",
+            W => "w-resize",
+            NE => "ne-resize",
+            NW => "nw-resize",
+            SE => "se-resize",
+            SW => "sw-resize",
+        }
+    }
+}
+
+/// Recorte depois de arrastar `handle` por (dx, dy), sem olhar para a imagem.
+/// Os lados opostos ficam fixos; com proporção, um lado arrastado ajusta o outro
+/// eixo em torno do centro e um canto segue o eixo que mais cresceu.
+fn resize_rect(handle: Handle, r: Rect, dx: f64, dy: f64, ratio: Option<f64>, min: f64) -> Rect {
+    if handle == Handle::Move {
+        return Rect::new(r.x + dx, r.y + dy, r.w, r.h);
+    }
+    let (left, right, top, bottom) = handle.edges();
+    let mut w = r.w + if right { dx } else if left { -dx } else { 0.0 };
+    let mut h = r.h + if bottom { dy } else if top { -dy } else { 0.0 };
+    w = w.max(min);
+    h = h.max(min);
+    if let Some(k) = ratio {
+        if handle.is_corner() {
+            if w / k >= h { h = w / k } else { w = h * k }
+        } else if left || right {
+            h = w / k;
+        } else {
+            w = h * k;
+        }
+        // Lado mínimo também com proporção.
+        let grow = (min / w).max(min / h).max(1.0);
+        (w, h) = (w * grow, h * grow);
+    }
+    let x = if left { r.x + r.w - w } else if right { r.x } else { r.x + (r.w - w) / 2.0 };
+    let y = if top { r.y + r.h - h } else if bottom { r.y } else { r.y + (r.h - h) / 2.0 };
+    Rect::new(x, y, w, h)
+}
+
+/// Histórico de anular/refazer: uma pilha de estados. Um gesto (arrasto de uma
+/// pega, do deslizador) abre um grupo com `begin`, atualiza com `preview` e
+/// conta como um único passo em `end`.
+#[derive(Debug, Clone)]
+pub struct History {
+    past: Vec<EditState>,
+    present: EditState,
+    future: Vec<EditState>,
+    group: Option<EditState>,
+}
+
+impl History {
+    pub fn new(state: EditState) -> Self {
+        History { past: Vec::new(), present: state, future: Vec::new(), group: None }
+    }
+
+    pub fn present(&self) -> EditState {
+        self.present
+    }
+
+    /// Estado no início do gesto em curso.
+    pub fn group_base(&self) -> Option<EditState> {
+        self.group
+    }
+
+    pub fn in_group(&self) -> bool {
+        self.group.is_some()
+    }
+
+    /// Um passo completo.
+    pub fn apply(&mut self, state: EditState) {
+        if self.group.is_some() {
+            self.present = state;
+            return;
+        }
+        if state != self.present {
+            self.past.push(self.present);
+            self.present = state;
+            self.future.clear();
+        }
+    }
+
+    pub fn begin(&mut self) {
+        if self.group.is_none() {
+            self.group = Some(self.present);
+        }
+    }
+
+    pub fn preview(&mut self, state: EditState) {
+        self.present = state;
+    }
+
+    pub fn end(&mut self) {
+        let Some(base) = self.group.take() else { return };
+        if base != self.present {
+            self.past.push(base);
+            self.future.clear();
+        }
+    }
+
+    pub fn can_undo(&self) -> bool {
+        !self.past.is_empty()
+    }
+
+    pub fn can_redo(&self) -> bool {
+        !self.future.is_empty()
+    }
+
+    pub fn undo(&mut self) -> bool {
+        self.end();
+        let Some(prev) = self.past.pop() else { return false };
+        self.future.push(self.present);
+        self.present = prev;
+        true
+    }
+
+    pub fn redo(&mut self) -> bool {
+        self.end();
+        let Some(next) = self.future.pop() else { return false };
+        self.past.push(self.present);
+        self.present = next;
+        true
     }
 }
 
@@ -665,5 +870,136 @@ mod tests {
             let (x, y) = after.display_matrix(false, scale, new_offset).apply(point.0, point.1);
             assert!((x - centre.0).abs() < 1e-9 && (y - centre.1).abs() < 1e-9);
         }
+    }
+}
+
+#[cfg(test)]
+mod editor_tests {
+    use super::*;
+
+    const W: f64 = 400.0;
+    const H: f64 = 300.0;
+
+    #[test]
+    fn view_matrix_composes_display_matrix() {
+        let e = EditState::new(W, H).rotate_cw().with_straighten(7.0).with_crop(Rect::new(40.0, 50.0, 100.0, 80.0));
+        for whole in [false, true] {
+            let full = e.display_matrix(whole, 0.37, (12.0, -5.0));
+            let composed = e.matrix().then(&e.view_matrix(whole, 0.37, (12.0, -5.0)));
+            assert!(full.approx_eq(&composed, 1e-9));
+        }
+        // Fora do editor, o recorte começa no deslocamento.
+        let m = e.view_matrix(false, 2.0, (10.0, 20.0));
+        assert_eq!(m.apply(e.crop.x, e.crop.y), (10.0, 20.0));
+    }
+
+    #[test]
+    fn drag_moves_and_stops_at_the_edges() {
+        let e = EditState::new(W, H).with_crop(Rect::new(100.0, 100.0, 100.0, 50.0));
+        let moved = e.drag_crop(Handle::Move, e.crop, 30.0, -20.0, 1.0);
+        assert!(moved.crop.approx_eq(&Rect::new(130.0, 80.0, 100.0, 50.0), 1e-9));
+        // Para a direita e para cima demais: encosta ao canto, sem mudar de tamanho.
+        let far = e.drag_crop(Handle::Move, e.crop, 1000.0, -1000.0, 1.0);
+        assert!(far.crop.approx_eq(&Rect::new(300.0, 0.0, 100.0, 50.0), 1e-3), "{:?}", far.crop);
+        assert!(!far.crop_auto);
+    }
+
+    #[test]
+    fn drag_slides_along_the_axis_with_room() {
+        let e = EditState::new(W, H).with_crop(Rect::new(100.0, 100.0, 100.0, 50.0));
+        // Na diagonal contra a margem de cima: x continua a andar.
+        let r = e.drag_crop(Handle::Move, e.crop, 50.0, -500.0, 1.0).crop;
+        assert!(r.approx_eq(&Rect::new(150.0, 0.0, 100.0, 50.0), 1e-3), "{r:?}");
+    }
+
+    #[test]
+    fn corner_keeps_the_opposite_corner_fixed() {
+        let e = EditState::new(W, H).with_crop(Rect::new(100.0, 100.0, 100.0, 50.0));
+        let r = e.drag_crop(Handle::NW, e.crop, -40.0, -30.0, 1.0).crop;
+        assert!(r.approx_eq(&Rect::new(60.0, 70.0, 140.0, 80.0), 1e-9));
+        let r = e.drag_crop(Handle::SE, e.crop, 1000.0, 1000.0, 1.0).crop;
+        assert!(r.approx_eq(&Rect::new(100.0, 100.0, 300.0, 200.0), 1e-3), "{r:?}");
+    }
+
+    #[test]
+    fn handles_respect_the_minimum_size_and_never_invert() {
+        let e = EditState::new(W, H).with_crop(Rect::new(100.0, 100.0, 100.0, 50.0));
+        let r = e.drag_crop(Handle::E, e.crop, -500.0, 0.0, 20.0).crop;
+        assert!(r.approx_eq(&Rect::new(100.0, 100.0, 20.0, 50.0), 1e-9), "{r:?}");
+        let r = e.drag_crop(Handle::N, e.crop, 0.0, 500.0, 20.0).crop;
+        assert!(r.approx_eq(&Rect::new(100.0, 130.0, 100.0, 20.0), 1e-9), "{r:?}");
+    }
+
+    #[test]
+    fn handles_keep_a_fixed_ratio() {
+        let e = EditState::new(W, H).with_aspect(Aspect::Ratio(1, 1));
+        assert!((e.crop.ratio() - 1.0).abs() < 1e-9);
+        for handle in [Handle::N, Handle::S, Handle::E, Handle::W, Handle::NE, Handle::NW, Handle::SE, Handle::SW] {
+            for (dx, dy) in [(-37.0, 12.0), (25.0, -60.0), (-500.0, -500.0), (300.0, 300.0)] {
+                let r = e.drag_crop(handle, e.crop, dx, dy, 10.0).crop;
+                assert!((r.ratio() - 1.0).abs() < 1e-6, "{handle:?} {dx},{dy}: {r:?}");
+                assert!(e.contains(&r), "{handle:?} {dx},{dy}: {r:?}");
+                assert!(r.w >= 10.0 - 1e-9);
+            }
+        }
+        // Lado direito: a altura acompanha, centrada.
+        let small = e.with_crop(Rect::new(100.0, 100.0, 100.0, 100.0));
+        let r = small.drag_crop(Handle::E, small.crop, 20.0, 0.0, 1.0).crop;
+        assert!(r.approx_eq(&Rect::new(100.0, 90.0, 120.0, 120.0), 1e-9), "{r:?}");
+    }
+
+    #[test]
+    fn drags_stay_inside_a_straightened_image() {
+        let e = EditState::new(W, H).with_straighten(12.0);
+        for handle in [Handle::Move, Handle::N, Handle::SE, Handle::W, Handle::NE] {
+            for (dx, dy) in [(80.0, 0.0), (-200.0, 150.0), (0.0, -90.0), (500.0, 500.0)] {
+                let r = e.drag_crop(handle, e.crop, dx, dy, 5.0).crop;
+                assert!(e.contains(&r), "{handle:?} {dx},{dy}: {r:?}");
+            }
+        }
+        // O recorte inicial já é o maior inscrito: crescer não é possível.
+        let r = e.drag_crop(Handle::SE, e.crop, 50.0, 50.0, 5.0).crop;
+        assert!(r.approx_eq(&e.crop, 5e-3), "{r:?} vs {:?}", e.crop);
+    }
+
+    #[test]
+    fn history_undo_redo_and_groups() {
+        let a = EditState::new(W, H);
+        let mut h = History::new(a);
+        assert!(!h.can_undo() && !h.can_redo());
+        let b = a.rotate_cw();
+        h.apply(b);
+        h.apply(b); // repetido: não conta
+        assert!(h.can_undo());
+        // Um gesto com muitos passos intermédios é um só passo.
+        h.begin();
+        for deg in [1.0, 2.0, 3.0] {
+            h.preview(h.group_base().unwrap().with_straighten(deg));
+        }
+        h.end();
+        let c = h.present();
+        assert_eq!(c.straighten_deg, 3.0);
+        assert!(h.undo());
+        assert_eq!(h.present(), b);
+        assert!(h.undo());
+        assert_eq!(h.present(), a);
+        assert!(!h.undo());
+        assert!(h.redo());
+        assert!(h.redo());
+        assert_eq!(h.present(), c);
+        assert!(!h.redo());
+        // Um passo novo apaga o "refazer".
+        h.undo();
+        h.apply(b.flip_horizontal());
+        assert!(!h.can_redo());
+        // Um gesto que volta ao início não cria passo.
+        let before = h.present();
+        h.begin();
+        h.preview(before.rotate_cw());
+        h.preview(before);
+        h.end();
+        assert_eq!(h.present(), before);
+        h.undo();
+        assert_eq!(h.present(), b);
     }
 }

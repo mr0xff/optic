@@ -2,8 +2,8 @@
 # Saídas explícitas (e não `output: '.'`) para o Ninja recompilar quando um .blp muda.
 blueprints = custom_target(
   'blueprints',
-  input: files('ui/window.blp', 'ui/shortcuts.blp'),
-  output: ['window.ui', 'shortcuts.ui'],
+  input: files('ui/window.blp', 'ui/editor.blp', 'ui/shortcuts.blp'),
+  output: ['window.ui', 'editor.ui', 'shortcuts.ui'],
   command: [
     find_program('blueprint-compiler'),
     'batch-compile', '@OUTDIR@', '@CURRENT_SOURCE_DIR@' / 'ui', '@INPUT@',

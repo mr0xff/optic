@@ -183,7 +183,7 @@ A v2 é desenvolvida só em Rust; o modelo de edição é puro e testável, como
 | Anular / refazer | `Ctrl+Z` / `Ctrl+Shift+Z` | Botões na barra |
 | Repor / cancelar / guardar | — / `Escape` / `Ctrl+S` | "Repor", "Cancelar", botão dividido "Guardar cópia ▾ Substituir original" |
 
-O painel lateral usa `Adw.OverlaySplitView` (fica por baixo da imagem em janelas estreitas) e é definido em `data/ui/editor.blp`. O modo texto é desligado ao entrar no editor.
+O painel lateral é definido em `data/ui/editor.blp` e fica à direita da imagem; em janelas estreitas (< 700 sp) um `Adw.Breakpoint` passa-o para baixo dela. O modo texto é desligado ao entrar no editor, e a navegação na pasta fica bloqueada (as setas movem o recorte).
 
 ### Arquitetura
 
@@ -240,10 +240,10 @@ Mantêm-se as regras do Roadmap: cada fase fecha quando todos os critérios pass
    - [x] O canvas mostra a imagem editada; `image_to_widget()`/`widget_to_image()` incluem a edição e continuam a ser inversas uma da outra (teste de ida e volta)
    - [x] Rodar e espelhar com a imagem ampliada mantêm o ponto central visível (exato sem limites; com zoom, o `clamp_offsets` só o desloca o necessário para não mostrar margens vazias)
 7. **Fase 7 — Editor de recorte e rotação.** Interface do editor e `CropOverlay`.
-   - [ ] `Ctrl+E` abre o editor com o painel de `editor.blp`; `Escape` cancela e `Ctrl+Z`/`Ctrl+Shift+Z` funcionam
-   - [ ] Pegas, arrasto do interior, grelha de terços e véu fora do recorte, também em imagens com EXIF 6 e endireitadas
-   - [ ] Proporções e troca vertical/horizontal; o recorte nunca sai da imagem
-   - [ ] Metas de abertura e de arrasto cumpridas
+   - [ ] `Ctrl+E` abre o editor com o painel de `editor.blp`; `Escape` cancela e `Ctrl+Z`/`Ctrl+Shift+Z` funcionam (ações e atalhos registados verificados no harness; falta premir as teclas à mão)
+   - [x] Pegas, arrasto do interior, grelha de terços e véu fora do recorte, também em imagens com EXIF 6 e endireitadas
+   - [x] Proporções e troca vertical/horizontal; o recorte nunca sai da imagem (`EditState::drag_crop`, testado com e sem endireitar)
+   - [x] Metas de abertura e de arrasto cumpridas (foto de 12 MP no i5-6500: abrir 11–85 ms; arrastar pegas e deslizador a 60 fps, com no máximo 1 frame > 25 ms no arranque do gesto, como o zoom do visualizador)
 8. **Fase 8 — Exportação.** Guardar o resultado.
    - [ ] "Guardar cópia" grava `nome (editada).ext` ao lado do original; "Substituir original" pede confirmação (`Adw.AlertDialog`) e é atómico
    - [ ] JPEG (qualidade 92), PNG e WebP no formato de origem; outros formatos gravam PNG

@@ -4,3 +4,8 @@
   border-radius: 999px;
   padding: 6px 16px;
 }
+
+/* Painel do editor (v2). */
+.editor-panel {
+  background-color: var(--sidebar-bg-color);
+}
