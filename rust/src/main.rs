@@ -96,6 +96,12 @@ fn main() -> glib::ExitCode {
                     .application_icon(APP_ID)
                     .version(VERSION)
                     .comments("Ver imagens e copiar o texto que contêm")
+                    .developer_name("Cristo Muaco")
+                    .developers(["Cristo Muaco (Samurai) https://www.linkedin.com/in/cristo-muaco"])
+                    .copyright("© 2026 Cristo Muaco")
+                    .license_type(gtk::License::Gpl30)
+                    .website("https://github.com/mr0xff/optic")
+                    .issue_url("https://github.com/mr0xff/optic/issues")
                     .build();
                 about.present(app.active_window().as_ref());
             })
