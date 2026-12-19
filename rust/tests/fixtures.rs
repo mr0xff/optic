@@ -11,6 +11,12 @@ fn fixtures_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures")
 }
 
+/// Com `OPTIC_TEST_NO_TIMING` (build do pacote), os tempos não são verificados:
+/// numa máquina ocupada o OCR fica mais lento sem estar errado.
+fn check_timing() -> bool {
+    std::env::var_os("OPTIC_TEST_NO_TIMING").is_none()
+}
+
 fn has_tesseract() -> bool {
     std::process::Command::new("tesseract").arg("--version").output().is_ok()
 }
@@ -60,7 +66,7 @@ fn fixtures() {
         let r = ratio(&got, &want);
         let min_ratio = spec["min_ratio"].as_f64().unwrap_or(0.9);
         assert!(r >= min_ratio, "{name}: rácio {r:.3} < {min_ratio}: {got:?}");
-        if let Some(max) = spec["max_seconds"].as_f64() {
+        if let Some(max) = spec["max_seconds"].as_f64().filter(|_| check_timing()) {
             assert!(elapsed <= max, "{name}: {elapsed:.2} s > {max} s");
         }
         if let Some(size) = spec["oriented_size"].as_array() {
