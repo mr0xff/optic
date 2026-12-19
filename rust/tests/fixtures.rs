@@ -66,6 +66,11 @@ fn fixtures() {
         let r = ratio(&got, &want);
         let min_ratio = spec["min_ratio"].as_f64().unwrap_or(0.9);
         assert!(r >= min_ratio, "{name}: rácio {r:.3} < {min_ratio}: {got:?}");
+        // Palavras que têm de aparecer todas (ex.: os preços de uma coluna isolada).
+        if let Some(required) = spec["required"].as_array() {
+            let missing: Vec<&str> = required.iter().map(|w| w.as_str().unwrap()).filter(|w| !got.iter().any(|g| g == w)).collect();
+            assert!(missing.is_empty(), "{name}: faltam {missing:?}: {got:?}");
+        }
         if let Some(max) = spec["max_seconds"].as_f64().filter(|_| check_timing()) {
             assert!(elapsed <= max, "{name}: {elapsed:.2} s > {max} s");
         }

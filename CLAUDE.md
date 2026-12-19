@@ -282,6 +282,7 @@ O maior risco técnico é a orientação EXIF: se a imagem mostrada e a imagem e
 | --- | --- | --- |
 | `Gdk.Texture` não aplica a orientação EXIF | Fotos de telemóvel aparecem rodadas; caixas desalinhadas | Ler a orientação (GdkPixbuf `get_option('orientation')` ou glycin) e aplicá-la como transformação no canvas; enviar ao OCR a imagem já orientada e guardar caixas em coordenadas orientadas |
 | RapidOCR devolve caixas por linha, não por palavra | Seleção por palavra impossível sem trabalho extra | Começar com Tesseract; para RapidOCR, dividir a linha em palavras proporcionalmente à largura dos caracteres |
+| Colunas isoladas (preços de um menu, valores de um talão) | O `--psm 3` deita-as fora e lê mal linhas só com algarismos em letra grande | Segunda leitura das linhas de tinta sem caixas, empilhadas a ~26 px de altura numa só chamada com `--psm 6` e juntas à linha da mesma altura (`ocr/regions.rs`); fixture `menu-precos` |
 | Texto inclinado ou rodado | Retângulos alinhados aos eixos tapam texto vizinho | Guardar o polígono de 4 pontos no `TextBox`; desenhar o polígono, não o retângulo |
 | Imagens muito grandes (> 40 MP) | Memória e tempo de upload para a GPU | Limitar o OCR a uma versão reduzida e escalar as caixas de volta; avaliar glycin, que faz decodificação em mosaicos |
 | Licenças | Pacote Debian rejeitado ou com dependências não livres | Tesseract é Apache-2.0; modelos ONNX do RapidOCR são PaddleOCR (Apache-2.0), mas confirmar antes de os incluir no pacote |

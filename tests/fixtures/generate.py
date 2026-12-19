@@ -5,13 +5,15 @@ Só precisa de python3-cairo e de GdkPixbuf (para gravar JPEG com EXIF).
 As imagens geradas ficam no repositório (usadas por rust/tests/fixtures.rs):
 só é preciso voltar a correr isto se o texto ou o formato das fixtures mudar.
 
-    python3 tests/fixtures/generate.py
+    python3 tests/fixtures/generate.py            # todas
+    python3 tests/fixtures/generate.py menu-precos  # só as indicadas
 """
 
 import json
 import math
 import random
 import struct
+import sys
 from pathlib import Path
 
 import cairo
@@ -43,6 +45,12 @@ CARD_LINES = [
     ('8.', 'RUA DAS FLORES 27, PORTO,', False), ('', '4050 265', False), ('9.', 'AM/B/BE', True),
 ]
 CARD_ROWS = [115, 147, 213, 245, 277, 309, 437, 467, 533]
+# Menu de cafetaria: prato à esquerda, preço alinhado à direita, longe do prato.
+MENU_LINES = [
+    ('Galão e torrada', '3,20 €'), ('Café expresso', '0,80 €'), ('Meia de leite', '1,40 €'),
+    ('Tosta mista', '3,50 €'), ('Sumo de laranja natural', '2,90 €'), ('Pastel de nata', '1,30 €'),
+    ('Croissant com fiambre', '2,60 €'), ('Água das Pedras', '1,50 €'),
+]
 
 
 def wrap(cr: cairo.Context, text: str, width: float) -> list[str]:
@@ -224,6 +232,51 @@ def card_photo(dark: bool = False) -> tuple[GdkPixbuf.Pixbuf, list[str]]:
     return photo, words
 
 
+def menu_photo() -> tuple[GdkPixbuf.Pixbuf, list[str]]:
+    """Foto (3000×2000) de uma folha de menu clara: duas colunas afastadas, com os
+    preços alinhados à direita ~800 px depois do prato mais comprido."""
+    w, h = 3000, 2000
+    surf = cairo.ImageSurface(cairo.FORMAT_RGB24, w, h)
+    cr = cairo.Context(surf)
+    table = cairo.LinearGradient(0, 0, w, h)
+    table.add_color_stop_rgb(0, 0.42, 0.36, 0.30)
+    table.add_color_stop_rgb(1, 0.33, 0.28, 0.23)
+    cr.set_source(table)
+    cr.paint()
+    sheet = cairo.LinearGradient(0, 0, w, 0)
+    sheet.add_color_stop_rgb(0, 0.97, 0.96, 0.92)
+    sheet.add_color_stop_rgb(1, 0.90, 0.89, 0.85)
+    cr.set_source(sheet)
+    cr.rectangle(420, 250, 2160, 1500)
+    cr.fill()
+    cr.set_source_rgb(0.12, 0.10, 0.09)
+    cr.select_font_face(FONT, cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL)
+    cr.set_font_size(56)
+    left = 620
+    widest = max(cr.text_extents(dish).x_advance for dish, _ in MENU_LINES)
+    right = left + widest + 800 + max(cr.text_extents(price).x_advance for _, price in MENU_LINES)
+    words = []
+    for i, (dish, price) in enumerate(MENU_LINES):
+        y = 470 + i * 150
+        cr.move_to(left, y)
+        cr.show_text(dish)
+        cr.move_to(right - cr.text_extents(price).x_advance, y)
+        cr.show_text(price)
+        words += dish.split() + price.split()
+
+    # Ruído de sensor (determinista).
+    surf.flush()
+    data, stride = surf.get_data(), surf.get_stride()
+    rng = random.Random(8)
+    for _ in range(int(w * h * 0.01)):
+        i = rng.randrange(h) * stride + rng.randrange(w) * 4
+        d = rng.randint(-14, 14)
+        for c in range(3):
+            data[i + c] = max(0, min(255, data[i + c] + d))
+    surf.mark_dirty()
+    return to_pixbuf(surf), words
+
+
 def to_pixbuf(surf: cairo.ImageSurface) -> GdkPixbuf.Pixbuf:
     tmp = HERE / '.tmp.png'
     surf.write_to_png(str(tmp))
@@ -243,6 +296,13 @@ def exif_app1(orientation: int) -> bytes:
 def write_case(name: str, image_name: str, words: list[str], **extra) -> None:
     spec = {'image': image_name, 'languages': 'por+eng', 'words': words, 'min_ratio': 0.9, **extra}
     (HERE / f'{name}.json').write_text(json.dumps(spec, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+
+
+def menu() -> None:
+    photo, words = menu_photo()
+    photo.savev(str(HERE / 'menu-precos.jpg'), 'jpeg', ['quality'], ['88'])
+    prices = [price.split()[0] for _, price in MENU_LINES]
+    write_case('menu-precos', 'menu-precos.jpg', words, required=prices)
 
 
 def main() -> None:
@@ -271,8 +331,16 @@ def main() -> None:
     photo, words = card_photo(dark=True)
     photo.savev(str(HERE / 'cartao-mesa.jpg'), 'jpeg', ['quality'], ['85'])
     write_case('cartao-mesa', 'cartao-mesa.jpg', words, min_ratio=0.8)
+
+    menu()
     print('fixtures geradas em', HERE)
 
 
 if __name__ == '__main__':
-    main()
+    only = {'menu-precos': menu}
+    if sys.argv[1:]:
+        for name in sys.argv[1:]:
+            only[name]()
+        print('geradas:', ' '.join(sys.argv[1:]))
+    else:
+        main()

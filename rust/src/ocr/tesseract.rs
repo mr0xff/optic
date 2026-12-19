@@ -7,6 +7,7 @@ use std::process::{Command, Stdio};
 use std::sync::{Mutex, OnceLock};
 
 use super::image::{prepare, PreparedImage};
+use super::regions::{merge, stack, uncovered_text, unstack, Gray, Region};
 use super::{OcrEngine, OcrError, TextBox, MIN_CONFIDENCE};
 
 const WORD_LEVEL: u32 = 5;
@@ -130,6 +131,17 @@ enum Pass {
 const GOOD_WORDS: usize = 20;
 const GOOD_MEAN_CONFIDENCE: f32 = 0.9;
 
+/// Palavras da passagem extra (`second_look`) precisam de mais confiança: as
+/// regiões sem caixas também têm logótipos e padrões.
+const EXTRA_MIN_CONFIDENCE: f32 = 0.6;
+
+/// Uma palavra da passagem extra tem de ter uma letra, um algarismo ou um
+/// símbolo de moeda/percentagem ("€" sozinho conta; "=—" das riscas de um
+/// cartão não).
+fn meaningful(text: &str) -> bool {
+    text.chars().any(|c| c.is_alphanumeric() || "€$£¥¢%".contains(c))
+}
+
 fn good_enough(boxes: &[TextBox]) -> bool {
     boxes.len() >= GOOD_WORDS
         && boxes.iter().map(|b| b.confidence).sum::<f32>() / boxes.len() as f32 >= GOOD_MEAN_CONFIDENCE
@@ -167,8 +179,15 @@ impl TesseractEngine {
     /// limiar global perde cartões claros sobre fundos ainda mais claros (zero
     /// palavras), o adaptativo perde texto desfocado. Texto limpo (uma página, um
     /// documento digitalizado) fica com uma só passagem.
+    ///
+    /// No fim, `second_look` lê o texto que ficou sem caixas (colunas isoladas).
     pub fn recognize_prepared(&self, image: &PreparedImage) -> Result<Vec<TextBox>, OcrError> {
         self.running.lock().unwrap().cancelled = false;
+        let boxes = self.best_pass(image)?;
+        self.second_look(image, boxes)
+    }
+
+    fn best_pass(&self, image: &PreparedImage) -> Result<Vec<TextBox>, OcrError> {
         let gray = self.run_pass(image, Pass::Gray);
         if matches!(&gray, Ok(boxes) if good_enough(boxes)) || matches!(gray, Err(OcrError::Cancelled)) {
             return gray;
@@ -182,7 +201,47 @@ impl TesseractEngine {
         }
     }
 
+    /// Procura linhas de texto sem caixas (ver `regions`), lê-as todas numa
+    /// imagem só com `--psm 6` e junta as palavras às da primeira passagem. Sem
+    /// regiões por ler não corre nada; se falhar fica o que já havia.
+    fn second_look(&self, image: &PreparedImage, boxes: Vec<TextBox>) -> Result<Vec<TextBox>, OcrError> {
+        let Some(gray) = Gray::from_pgm(&image.gray) else { return Ok(boxes) };
+        let s = image.scale;
+        let covered: Vec<Region> = boxes.iter().map(|b| Region { x: b.x * s, y: b.y * s, w: b.w * s, h: b.h * s }).collect();
+        let regions = uncovered_text(&gray, &covered);
+        if regions.is_empty() {
+            return Ok(boxes);
+        }
+        let (pgm, tiles) = stack(&gray, &regions);
+        let tsv = match self.run_tesseract(&pgm, &["--psm", "6"]) {
+            Ok(tsv) => tsv,
+            Err(OcrError::Cancelled) => return Err(OcrError::Cancelled),
+            Err(_) => return Ok(boxes),
+        };
+        let Ok(found) = parse_tsv(&tsv, 1.0) else { return Ok(boxes) };
+        let found = found.into_iter().filter(|b| b.confidence >= EXTRA_MIN_CONFIDENCE && meaningful(&b.text)).collect();
+        // Pixels do OCR → imagem orientada.
+        let extra = unstack(found, &tiles)
+            .into_iter()
+            .map(|mut b| {
+                (b.x, b.y, b.w, b.h) = (b.x / s, b.y / s, b.w / s, b.h / s);
+                b.quad = b.quad.map(|(x, y)| (x / s, y / s));
+                b
+            })
+            .collect();
+        Ok(merge(boxes, extra))
+    }
+
     fn run_pass(&self, image: &PreparedImage, pass: Pass) -> Result<Vec<TextBox>, OcrError> {
+        let (data, args): (&[u8], &[&str]) = match pass {
+            Pass::Gray => (&image.gray, &["--psm", "3"]),
+            Pass::Adaptive => (&image.color, &["--psm", "3", "-c", "thresholding_method=2"]),
+        };
+        parse_tsv(&self.run_tesseract(data, args)?, image.scale)
+    }
+
+    /// Corre o tesseract com a imagem `data` (PGM/PPM) no stdin; devolve a TSV.
+    fn run_tesseract(&self, data: &[u8], args: &[&str]) -> Result<String, OcrError> {
         let mut cmd = if which("nice").is_some() {
             let mut c = Command::new("nice");
             c.args(["-n", "10", "tesseract"]);
@@ -190,10 +249,7 @@ impl TesseractEngine {
         } else {
             Command::new("tesseract")
         };
-        cmd.args(["stdin", "stdout", "-l", &self.languages, "--psm", "3"]);
-        if pass == Pass::Adaptive {
-            cmd.args(["-c", "thresholding_method=2"]);
-        }
+        cmd.args(["stdin", "stdout", "-l", &self.languages]).args(args);
         cmd.arg("tsv")
             .env("OMP_THREAD_LIMIT", self.threads.to_string())
             .stdin(Stdio::piped())
@@ -211,10 +267,6 @@ impl TesseractEngine {
         };
         let pid = child.id();
         // Escrever a imagem numa thread à parte para nunca bloquear com os pipes cheios.
-        let data = match pass {
-            Pass::Gray => &image.gray,
-            Pass::Adaptive => &image.color,
-        };
         let output = std::thread::scope(|scope| {
             if let Some(mut stdin) = child.stdin.take() {
                 scope.spawn(move || {
@@ -238,7 +290,7 @@ impl TesseractEngine {
                 .unwrap_or_else(|| format!("tesseract terminou com {}", output.status));
             return Err(OcrError::Failed(msg));
         }
-        parse_tsv(&String::from_utf8_lossy(&output.stdout), image.scale)
+        Ok(String::from_utf8_lossy(&output.stdout).into_owned())
     }
 }
 
@@ -264,6 +316,16 @@ impl OcrEngine for TesseractEngine {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn extra_words_need_letters_digits_or_currency() {
+        for ok in ["3,20", "€", "Total", "15%", "£4"] {
+            assert!(meaningful(ok), "{ok}");
+        }
+        for noise in ["=—", "=", "|", "—~"] {
+            assert!(!meaningful(noise), "{noise}");
+        }
+    }
+
     #[test]
     fn score_prefers_confident_text_over_noise() {
         let word = |text: &str, confidence: f32| TextBox {
