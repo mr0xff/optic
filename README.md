@@ -39,6 +39,8 @@ Para a implementação Rust (Fase 4): `meson setup build -Dimpl=rust`.
 | Mover a imagem ampliada | — | Arrastar; roda (com `Shift` na horizontal) |
 | Abrir | `Ctrl+O` | Arrastar um ficheiro para a janela |
 | Modo texto (reconhecer e mostrar o texto) | `Ctrl+T` | Botão na barra superior |
+| Selecionar texto (modo texto) | `Ctrl+A` tudo; `Esc` limpa | Arrastar sobre as palavras; duplo clique = palavra, triplo = linha; `Shift`+clique estende |
+| Copiar texto | `Ctrl+C` seleção; `Ctrl+Shift+C` tudo | Botão direito (ou toque longo): Copiar, Copiar tudo, Selecionar tudo |
 
 ## Medições
 

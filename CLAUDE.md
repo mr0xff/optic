@@ -160,11 +160,11 @@ Cada fase só fecha quando todos os critérios de conclusão passam; a seguinte 
    - [x] Resultados guardados em cache por imagem (caminho + mtime)
    - [x] Testes do motor passam contra `tests/fixtures`
 3. **Fase 3 — Interação estilo Fotos do Windows (Python).** Seleção de texto por clique e arrasto.
-   - [ ] Cursor `text` sobre palavras; clique e arrasto selecionam por ordem de leitura (bloco → linha → palavra)
-   - [ ] Duplo clique seleciona a palavra, triplo clique a linha
-   - [ ] Destaque com a cor de acento do sistema; `Ctrl+A` e `Ctrl+C` funcionam
-   - [ ] Texto copiado mantém quebras de linha e parágrafos
-   - [ ] Menu de contexto: Copiar, Copiar tudo, Selecionar tudo
+   - [x] Cursor `text` sobre palavras; clique e arrasto selecionam por ordem de leitura (bloco → linha → palavra)
+   - [x] Duplo clique seleciona a palavra, triplo clique a linha
+   - [x] Destaque com a cor de acento do sistema; `Ctrl+A` e `Ctrl+C` funcionam
+   - [x] Texto copiado mantém quebras de linha e parágrafos
+   - [x] Menu de contexto: Copiar, Copiar tudo, Selecionar tudo
 4. **Fase 4 — Migração para Rust.** Projeto Cargo com `gtk4` e `libadwaita` a usar os mesmos `.ui`, portado módulo a módulo: `ocr` → `canvas` → `ocr_overlay` → `window`.
    - [ ] Os mesmos testes de fixtures passam no motor Rust
    - [ ] Paridade funcional com a versão Python (lista de verificação das Fases 1–3)
