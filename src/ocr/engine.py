@@ -27,12 +27,29 @@ class TextBox:
 class OcrResult:
     image_id: int             # repetido do pedido, para descartar resultados obsoletos
     boxes: tuple[TextBox, ...]
+    error: str | None = None  # mensagem para o utilizador, se o motor falhou
+    elapsed_ms: float = 0.0   # tempo do motor (0 se veio da cache)
+    cached: bool = False
+
+
+class OcrError(Exception):
+    """Falha do motor (programa em falta, imagem ilegível, …), com mensagem para o utilizador."""
+
+
+class OcrCancelled(Exception):
+    """O reconhecimento foi interrompido por `cancel()`."""
 
 
 class OcrEngine(ABC):
     @abstractmethod
     def recognize(self, path: str) -> list[TextBox]:
-        """Devolve as palavras em ordem de leitura, já filtradas por confiança."""
+        """Devolve as palavras em ordem de leitura, já filtradas por confiança.
+
+        As coordenadas são da imagem com a orientação EXIF aplicada.
+        """
+
+    def cancel(self) -> None:
+        """Interrompe o `recognize()` em curso, se o motor o suportar."""
 
 
 def create_engine(name: str = 'tesseract', **options) -> OcrEngine:

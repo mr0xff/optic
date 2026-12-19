@@ -31,6 +31,8 @@ install_data(
 install_data(
   'ocr/__init__.py',
   'ocr/engine.py',
+  'ocr/image.py',
+  'ocr/service.py',
   'ocr/tesseract.py',
   'ocr/rapid.py',
   install_dir: moduledir / 'ocr',

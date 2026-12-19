@@ -97,6 +97,31 @@ template $OpticWindow: Adw.ApplicationWindow {
             }
 
             [overlay]
+            Box ocr_status {
+              visible: false;
+              halign: center;
+              valign: end;
+              margin-bottom: 18;
+              spacing: 10;
+              can-target: false;
+
+              styles [
+                "osd",
+                "toolbar",
+                "ocr-status",
+              ]
+
+              Adw.Spinner {
+                width-request: 16;
+                height-request: 16;
+              }
+
+              Label {
+                label: _("A reconhecer texto…");
+              }
+            }
+
+            [overlay]
             Adw.Spinner spinner {
               visible: false;
               halign: center;

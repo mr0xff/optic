@@ -1,0 +1,19 @@
+{
+  "image": "aviso-exif6.jpg",
+  "languages": "por+eng",
+  "words": [
+    "SAÍDA",
+    "DE",
+    "EMERGÊNCIA",
+    "Mantenha",
+    "esta",
+    "porta",
+    "sempre",
+    "desimpedida"
+  ],
+  "min_ratio": 0.9,
+  "oriented_size": [
+    1600,
+    1200
+  ]
+}

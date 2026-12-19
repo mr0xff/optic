@@ -28,11 +28,16 @@ class OpticWindow(Adw.ApplicationWindow):
     canvas: OpticCanvas = Gtk.Template.Child()
     ocr_overlay: OcrOverlay = Gtk.Template.Child()
     spinner: Gtk.Widget = Gtk.Template.Child()
+    ocr_status: Gtk.Box = Gtk.Template.Child()
     error_page: Adw.StatusPage = Gtk.Template.Child()
 
-    def __init__(self, t0_us: int = 0, **kwargs):
+    def __init__(self, t0_us: int = 0, ocr_options: dict | None = None, **kwargs):
         super().__init__(**kwargs)
         self._t0_us = t0_us
+        self._ocr_options = ocr_options or {}
+        self._ocr = None            # OcrService, criado só depois do primeiro frame
+        self._ocr_image_id = 0      # imagem cujas caixas estão no overlay
+        self._shown_image_id = 0    # imagem cuja textura está no canvas
         self._first_frame_logged = False
         self._nav_start_us = 0
         self._image_id = 0
@@ -137,16 +142,24 @@ class OpticWindow(Adw.ApplicationWindow):
         self._cancel_spinner()
         if result.texture is None:
             self.canvas.set_texture(None)
+            self._shown_image_id = 0
+            self._set_ocr_busy(False)
             self.error_page.set_description(GLib.markup_escape_text(result.error or ''))
             self.stack.set_visible_child_name('error')
             return
         self.canvas.set_texture(result.texture, result.orientation)
+        self._shown_image_id = result.image_id
         self.ocr_overlay.set_boxes(())
+        self._ocr_image_id = 0
         self.stack.set_visible_child_name('image')
         self._preload_neighbour()
+        if self._text_mode_enabled():
+            self._request_ocr()
 
         if not self._first_frame_logged:
             self._first_frame_logged = True
+            # Regra 5: o OCR só é carregado depois de a imagem estar no ecrã.
+            self._run_after_paint(lambda: GLib.idle_add(self._warm_up_ocr))
             if self._t0_us:
                 self._after_next_paint(self._t0_us, 'primeiro frame com imagem', result)
         elif self._nav_start_us:
@@ -182,18 +195,15 @@ class OpticWindow(Adw.ApplicationWindow):
 
     # --- medições (meta da Fase 1) -----------------------------------------
 
-    def _after_next_paint(self, start_us: int, label: str, result: LoadResult) -> None:
-        """Regista o tempo desde `start_us` até ao frame que mostra a textura."""
-        if not timing_enabled():
-            return
+    def _run_after_paint(self, callback) -> None:
+        """Chama `callback` depois do próximo frame pintado (espera pelo map se preciso)."""
         clock = self.get_frame_clock()
         if clock is None:
-            # A imagem chegou antes de a janela ser mapeada: esperar pelo map.
             map_handler = None
 
             def on_map(_window):
                 self.disconnect(map_handler)
-                self._after_next_paint(start_us, label, result)
+                self._run_after_paint(callback)
 
             map_handler = self.connect('map', on_map)
             return
@@ -201,6 +211,16 @@ class OpticWindow(Adw.ApplicationWindow):
 
         def after_paint(clock):
             clock.disconnect(handler)
+            callback()
+
+        handler = clock.connect('after-paint', after_paint)
+
+    def _after_next_paint(self, start_us: int, label: str, result: LoadResult) -> None:
+        """Regista o tempo desde `start_us` até ao frame que mostra a textura."""
+        if not timing_enabled():
+            return
+
+        def report():
             elapsed_ms = (GLib.get_monotonic_time() - start_us) / 1000
             tex = result.texture
             print(
@@ -210,7 +230,7 @@ class OpticWindow(Adw.ApplicationWindow):
                 flush=True,
             )
 
-        handler = clock.connect('after-paint', after_paint)
+        self._run_after_paint(report)
 
     # --- zoom --------------------------------------------------------------
 
@@ -261,12 +281,56 @@ class OpticWindow(Adw.ApplicationWindow):
 
     # --- modo texto (Fase 2) -----------------------------------------------
 
+    def _text_mode_enabled(self) -> bool:
+        return self.lookup_action('text-mode').get_state().get_boolean()
+
+    def _warm_up_ocr(self):
+        self._ensure_ocr()
+        return GLib.SOURCE_REMOVE
+
+    def _ensure_ocr(self):
+        if self._ocr is None:
+            from .ocr.service import OcrService  # importado só agora (regra 5)
+            self._ocr = OcrService(**self._ocr_options)
+        return self._ocr
+
     def _on_text_mode(self, action: Gio.SimpleAction, value: GLib.Variant) -> None:
         action.set_state(value)
         enabled = value.get_boolean()
         self.ocr_overlay.set_visible(enabled)
-        # TODO(Fase 2): importar ocr.engine só aqui (regra 5), correr o motor
-        # numa thread com (image_id, caminho) e entregar TextBox[] ao overlay.
+        if enabled:
+            self._request_ocr()
+        else:
+            self._set_ocr_busy(False)
+            if self._ocr is not None:
+                self._ocr.cancel()
+
+    def _request_ocr(self) -> None:
+        if not self._shown_image_id or self._current is None:
+            return
+        if self._ocr_image_id == self._shown_image_id:
+            return  # as caixas desta imagem já estão no overlay
+        self._set_ocr_busy(True)
+        self._ensure_ocr().request(self._shown_image_id, str(self._current), self._on_ocr_result)
+
+    def _on_ocr_result(self, result) -> None:
+        if result.image_id != self._shown_image_id:
+            return  # resultado de uma imagem que já não está aberta (regra 6)
+        self._set_ocr_busy(False)
+        self._ocr_image_id = result.image_id
+        self.ocr_overlay.set_boxes(result.boxes)
+        if timing_enabled():
+            origin = 'cache' if result.cached else f'{result.elapsed_ms:.0f} ms'
+            print(f'optic: OCR com {len(result.boxes)} palavras ({origin})', flush=True)
+        if not self._text_mode_enabled():
+            return
+        if result.error:
+            self._toast(f'Não foi possível reconhecer o texto: {result.error}')
+        elif not result.boxes:
+            self._toast('Não foi encontrado texto nesta imagem')
+
+    def _set_ocr_busy(self, busy: bool) -> None:
+        self.ocr_status.set_visible(busy and self._text_mode_enabled())
 
     # --- utilitários -------------------------------------------------------
 
