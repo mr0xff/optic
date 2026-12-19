@@ -178,6 +178,24 @@ impl OcrService {
     }
 
     /// Esquece o pedido pendente e interrompe o que está a correr.
+    /// Chave da cache para `path` com o motor e os idiomas deste serviço.
+    pub fn key_for(&self, path: &Path) -> Option<String> {
+        cache_key(path, &self.shared.engine_name, &self.shared.languages)
+    }
+
+    /// `path` é o ficheiro que tinha a chave `old_key`, com outro nome e o mesmo
+    /// conteúdo: as caixas guardadas passam a valer também para o nome novo.
+    pub fn renamed(&self, old_key: &str, path: &Path) {
+        let Some(new_key) = self.key_for(path) else { return };
+        let memory = {
+            let state = self.shared.state.lock().unwrap();
+            state.memory.iter().find(|(k, _)| k == old_key).map(|(_, b)| b.clone())
+        };
+        let Some(boxes) = memory.or_else(|| read_disk(&self.shared.cache_dir, old_key).map(Arc::new)) else { return };
+        write_disk(&self.shared.cache_dir, &new_key, &boxes);
+        remember(&self.shared, &new_key, boxes);
+    }
+
     pub fn cancel(&self) {
         let mut state = self.shared.state.lock().unwrap();
         state.pending = None;

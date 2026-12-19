@@ -20,6 +20,7 @@ use crate::loader::{ImageLoader, LoadResult};
 use crate::ocr::service::OcrService;
 use crate::ocr::OcrResult;
 use crate::ocr_overlay::OcrOverlay;
+use crate::rename;
 use crate::timing_enabled;
 
 const SPINNER_DELAY: Duration = Duration::from_millis(300);
@@ -53,6 +54,12 @@ mod imp {
         pub header_stack: TemplateChild<gtk::Stack>,
         #[template_child]
         pub window_title: TemplateChild<adw::WindowTitle>,
+        #[template_child]
+        pub title_stack: TemplateChild<gtk::Stack>,
+        #[template_child]
+        pub name_entry: TemplateChild<gtk::Entry>,
+        #[template_child]
+        pub ext_label: TemplateChild<gtk::Label>,
         #[template_child]
         pub editor_title: TemplateChild<adw::WindowTitle>,
         #[template_child]
@@ -98,6 +105,8 @@ mod imp {
         pub shown_image_id: Cell<u64>,
         /// Exportação em curso (v2): sinal para a cancelar.
         pub export_cancel: RefCell<Option<Arc<AtomicBool>>>,
+        /// O nome do ficheiro está a ser editado no título.
+        pub renaming: Cell<bool>,
     }
 
     #[glib::object_subclass]
@@ -169,6 +178,7 @@ impl OpticWindow {
             win.update_edit_actions();
         }));
         self.setup_editor_keys();
+        self.setup_rename();
 
         // Carregador: os resultados entram com prioridade HIGH_IDLE (100), antes do
         // redesenho (120), para a textura aparecer já no próximo frame.
@@ -247,7 +257,9 @@ impl OpticWindow {
             simple("select-all", Box::new(|w| w.imp().ocr_overlay.select_all())),
             simple("clear-selection", Box::new(|w| w.imp().ocr_overlay.clear_selection())),
             simple("escape", Box::new(|w| {
-                if w.is_exporting() {
+                if w.is_renaming() {
+                    w.finish_rename();
+                } else if w.is_exporting() {
                     w.cancel_export();
                 } else if w.is_editing() {
                     w.close_editor(true);
@@ -256,6 +268,7 @@ impl OpticWindow {
                 }
             })),
             simple("edit", Box::new(|w| w.open_editor())),
+            simple("rename", Box::new(|w| w.start_rename())),
             simple("edit-copy", Box::new(|w| w.export_edit(ExportKind::Clipboard))),
             simple("edit-save-copy", Box::new(|w| w.export_edit(ExportKind::SaveCopy))),
             simple("edit-save-replace", Box::new(|w| w.confirm_replace())),
@@ -298,6 +311,7 @@ impl OpticWindow {
         // Escape: cancela o editor ou limpa a seleção de texto.
         set_accels(app, "win.escape", &["Escape"]);
         set_accels(app, "win.edit", &["<primary>e"]);
+        set_accels(app, "win.rename", &["F2"]);
         set_accels(app, "win.edit-save-copy", &["<primary>s"]);
         set_accels(app, "win.edit-undo", &["<primary>z"]);
         set_accels(app, "win.edit-redo", &["<primary><shift>z", "<primary>y"]);
@@ -379,9 +393,11 @@ impl OpticWindow {
         imp.image_id.set(imp.image_id.get() + 1);
         imp.current.replace(Some(path.to_path_buf()));
         let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        self.finish_rename();
         imp.window_title.set_title(&name);
         self.set_title(Some(&name));
         self.update_navigation();
+        self.update_edit_actions();
         self.cancel_spinner();
         let id = glib::timeout_add_local_once(SPINNER_DELAY, glib::clone!(#[weak(rename_to = win)] self, move || {
             win.imp().spinner_source.take();
@@ -465,7 +481,7 @@ impl OpticWindow {
         let len = imp.folder.borrow().len() as isize;
         let index = imp.index.get();
         // No editor não se muda de imagem: as setas movem o recorte.
-        let free = !self.is_editing();
+        let free = !self.is_editing() && !self.is_renaming();
         self.action("previous").set_enabled(free && index > 0);
         self.action("next").set_enabled(free && index >= 0 && index < len - 1);
         self.action("first").set_enabled(free && index > 0);
@@ -642,7 +658,8 @@ impl OpticWindow {
 
     fn update_text_actions(&self) {
         let overlay = &self.imp().ocr_overlay;
-        let active = overlay.is_active();
+        // A mudar o nome, Ctrl+A e Ctrl+C são do campo de texto.
+        let active = overlay.is_active() && !self.is_renaming();
         let selected = active && overlay.has_selection();
         let can_copy_edit = self.is_editing() && !self.is_exporting();
         self.action("copy").set_enabled(selected || can_copy_edit);
@@ -705,7 +722,9 @@ impl OpticWindow {
         let busy = self.is_exporting();
         let editing = self.is_editing();
         let has_image = imp.shown_image_id.get() != 0 && imp.canvas.texture().is_some();
-        self.action("edit").set_enabled(has_image && !editing);
+        let renaming = self.is_renaming();
+        self.action("edit").set_enabled(has_image && !editing && !renaming);
+        self.action("rename").set_enabled(imp.current.borrow().is_some() && !editing && !renaming);
         self.action("text-mode").set_enabled(!editing);
         self.action("open").set_enabled(!editing);
         // A exportar: a edição fica parada (o zoom continua).
@@ -756,6 +775,144 @@ impl OpticWindow {
             }
         ));
         self.add_controller(keys);
+    }
+
+    // --- mudar o nome -----------------------------------------------------------
+
+    pub fn is_renaming(&self) -> bool {
+        self.imp().renaming.get()
+    }
+
+    fn setup_rename(&self) {
+        let imp = self.imp();
+        imp.name_entry.connect_activate(glib::clone!(#[weak(rename_to = win)] self, move |_| {
+            win.commit_rename(true);
+        }));
+        imp.name_entry.connect_changed(|entry| entry.remove_css_class("error"));
+        // Sair do campo (clicar na imagem, mudar de janela) confirma, como no Fotos.
+        let focus = gtk::EventControllerFocus::new();
+        focus.connect_leave(glib::clone!(#[weak(rename_to = win)] self, move |_| {
+            if win.is_renaming() {
+                win.commit_rename(false);
+            }
+        }));
+        imp.name_entry.add_controller(focus);
+        // A imagem não recebe o foco: um clique fora do campo também confirma.
+        let click = gtk::GestureClick::new();
+        click.set_propagation_phase(gtk::PropagationPhase::Capture);
+        click.connect_pressed(glib::clone!(#[weak(rename_to = win)] self, move |_, _, x, y| {
+            win.rename_click_at(x, y);
+        }));
+        self.add_controller(click);
+    }
+
+    /// Clique em (x, y) da janela: fora do campo do nome, confirma-o.
+    pub fn rename_click_at(&self, x: f64, y: f64) {
+        if !self.is_renaming() {
+            return;
+        }
+        let entry = self.imp().name_entry.get();
+        let inside = self.pick(x, y, gtk::PickFlags::DEFAULT).is_some_and(|w| w == entry || w.is_ancestor(&entry));
+        if !inside {
+            self.commit_rename(false);
+        }
+    }
+
+    /// Mostra o campo com o nome sem a extensão, todo selecionado.
+    pub fn start_rename(&self) {
+        let imp = self.imp();
+        let Some(path) = imp.current.borrow().clone() else { return };
+        if self.is_renaming() || self.is_editing() {
+            return;
+        }
+        let (stem, ext) = rename::split_name(&path);
+        imp.name_entry.set_text(&stem);
+        // Mínimo pequeno (janelas estreitas); a largura preferida acompanha o nome.
+        imp.name_entry.set_width_chars(5);
+        imp.name_entry.set_max_width_chars((stem.chars().count() as i32 + 1).clamp(6, 32));
+        imp.ext_label.set_label(&ext);
+        imp.ext_label.set_visible(!ext.is_empty());
+        imp.renaming.set(true);
+        self.update_rename_actions();
+        imp.title_stack.set_visible_child_name("rename");
+        imp.name_entry.grab_focus();
+        imp.name_entry.select_region(0, -1);
+    }
+
+    /// Volta a mostrar o título, sem mudar nada.
+    pub fn finish_rename(&self) {
+        let imp = self.imp();
+        if !imp.renaming.replace(false) {
+            return;
+        }
+        imp.name_entry.remove_css_class("error");
+        imp.title_stack.set_visible_child_name("title");
+        self.update_rename_actions();
+        imp.canvas.grab_focus();
+    }
+
+    /// Muda o nome para o texto do campo. Com erro, `keep_open` deixa o campo
+    /// aberto (Enter) para corrigir; senão (o foco saiu) desiste.
+    pub fn commit_rename(&self, keep_open: bool) {
+        let imp = self.imp();
+        let Some(path) = imp.current.borrow().clone() else { return };
+        let stem = imp.name_entry.text();
+        // A chave antiga só se calcula enquanto o ficheiro ainda tem o nome antigo.
+        let ocr_key = imp.ocr.borrow().as_ref().and_then(|ocr| ocr.key_for(&path));
+        match rename::rename_keep_extension(&path, &stem) {
+            Ok(new_path) => {
+                self.finish_rename();
+                if new_path != path {
+                    self.on_renamed(&path, &new_path, ocr_key);
+                }
+            }
+            Err(e) => {
+                self.toast(&e.to_string());
+                if keep_open {
+                    imp.name_entry.add_css_class("error");
+                    imp.name_entry.grab_focus();
+                } else {
+                    self.finish_rename();
+                }
+            }
+        }
+    }
+
+    /// A imagem no ecrã é a mesma: atualiza o caminho, a lista da pasta, o título
+    /// e a cache do OCR, sem a carregar de novo.
+    fn on_renamed(&self, old: &Path, new: &Path, ocr_key: Option<String>) {
+        let imp = self.imp();
+        imp.current.replace(Some(new.to_path_buf()));
+        {
+            let mut folder = imp.folder.borrow_mut();
+            folder.retain(|p| p != old && p != new);
+            folder.push(new.to_path_buf());
+            sort_natural(&mut folder);
+            let index = folder.iter().position(|p| p == new).unwrap_or(0);
+            imp.index.set(index as isize);
+        }
+        let name = new.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        imp.window_title.set_title(&name);
+        self.set_title(Some(&name));
+        self.update_navigation();
+        if let (Some(ocr), Some(key)) = (imp.ocr.borrow().as_ref(), ocr_key) {
+            ocr.renamed(&key, new);
+        }
+        if timing_enabled() {
+            eprintln!("optic: nome mudado para {name}");
+        }
+    }
+
+    /// Enquanto se escreve o nome, os atalhos de uma tecla (setas, 0, +, -) e
+    /// Ctrl+A/Ctrl+C são do campo: as ações desativadas deixam passar a tecla.
+    fn update_rename_actions(&self) {
+        let free = !self.is_renaming();
+        for name in ["zoom-in", "zoom-out", "zoom-reset", "zoom-original"] {
+            self.action(name).set_enabled(free);
+        }
+        self.update_navigation();
+        self.update_text_actions();
+        self.update_edit_actions();
     }
 
     // --- exportação (v2, Fase 8) ------------------------------------------------
@@ -886,6 +1043,15 @@ impl OpticWindow {
     }
 
     /// Título e subtítulo mostrados na barra (nome do ficheiro, "i / n").
+    /// Largura mínima da barra do visualizador (harness).
+    pub fn header_min_width(&self) -> i32 {
+        self.imp().title_stack.parent().and_then(|p| p.parent()).map(|h| h.measure(gtk::Orientation::Horizontal, -1).0).unwrap_or(0)
+    }
+
+    pub fn name_entry(&self) -> gtk::Entry {
+        self.imp().name_entry.get()
+    }
+
     pub fn header_text(&self) -> (String, String) {
         let title = &self.imp().window_title;
         (title.title().to_string(), title.subtitle().to_string())

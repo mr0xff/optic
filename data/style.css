@@ -9,3 +9,9 @@
 .editor-panel {
   background-color: var(--sidebar-bg-color);
 }
+
+/* Nome do ficheiro no título: botão discreto que mostra que se pode clicar. */
+.title-button {
+  min-height: 0;
+  padding: 2px 10px;
+}

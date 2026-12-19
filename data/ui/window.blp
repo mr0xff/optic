@@ -17,6 +17,18 @@ template $OpticWindow: Adw.ApplicationWindow {
     }
   }
 
+  // Muito estreitas: sem a percentagem do zoom, para caberem os botões e o nome.
+  // Quando vários se aplicam, conta o último: este repete os de cima.
+  Adw.Breakpoint {
+    condition ("max-width: 450sp")
+
+    setters {
+      editor_box.orientation: vertical;
+      editor_separator.orientation: horizontal;
+      zoom_slot.visible: false;
+    }
+  }
+
   content: Adw.ToolbarView {
     [top]
     Stack header_stack {
@@ -28,8 +40,50 @@ template $OpticWindow: Adw.ApplicationWindow {
         name: "viewer";
 
         child: Adw.HeaderBar header_bar {
-          title-widget: Adw.WindowTitle window_title {
-            title: _("Optic");
+          // Clicar no nome muda-o (como no Fotos do Windows); a extensão fica fixa.
+          title-widget: Stack title_stack {
+            transition-type: crossfade;
+            hhomogeneous: false;
+
+            StackPage {
+              name: "title";
+
+              child: Button title_button {
+                tooltip-text: _("Mudar o nome (F2)");
+                action-name: "win.rename";
+                valign: center;
+
+                styles [
+                  "flat",
+                  "title-button",
+                ]
+
+                Adw.WindowTitle window_title {
+                  title: _("Optic");
+                }
+              };
+            }
+
+            StackPage {
+              name: "rename";
+
+              child: Box {
+                valign: center;
+                spacing: 6;
+
+                Entry name_entry {
+                  accessibility {
+                    label: _("Nome do ficheiro");
+                  }
+                }
+
+                Label ext_label {
+                  styles [
+                    "dim-label",
+                  ]
+                }
+              };
+            }
           };
 
           [start]
@@ -69,14 +123,17 @@ template $OpticWindow: Adw.ApplicationWindow {
           }
 
           [end]
-          Button zoom_button {
-            tooltip-text: _("Alternar entre ajustar à janela e tamanho real");
-            action-name: "win.zoom-toggle";
+          // A caixa deixa o breakpoint esconder o botão: o código mostra-o quando há imagem.
+          Box zoom_slot {
+            Button zoom_button {
+              tooltip-text: _("Alternar entre ajustar à janela e tamanho real");
+              action-name: "win.zoom-toggle";
 
-            styles [
-              "flat",
-              "numeric",
-            ]
+              styles [
+                "flat",
+                "numeric",
+              ]
+            }
           }
         };
       }

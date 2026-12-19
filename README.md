@@ -56,6 +56,7 @@ O script corre `dpkg-buildpackage -us -uc` sobre o tarball e falha se o `lintian
 | Ajustar à janela / tamanho real | `0` / `1` | Duplo clique alterna entre os dois |
 | Mover a imagem ampliada | — | Arrastar; roda (com `Shift` na horizontal) |
 | Abrir | `Ctrl+O` | Arrastar um ficheiro para a janela |
+| Mudar o nome (a extensão fica igual) | `F2`; `Enter` confirma, `Esc` cancela | Clicar no nome do ficheiro na barra superior |
 | Modo texto (reconhecer e mostrar o texto) | `Ctrl+T` | Botão na barra superior |
 | Selecionar texto (modo texto) | `Ctrl+A` tudo; `Esc` limpa | Arrastar sobre as palavras; duplo clique = palavra, triplo = linha; `Shift`+clique estende |
 | Copiar texto | `Ctrl+C` seleção; `Ctrl+Shift+C` tudo | Botão direito (ou toque longo): Copiar, Copiar tudo, Selecionar tudo |

@@ -16,6 +16,7 @@ pub mod folder;
 pub mod loader;
 pub mod ocr;
 pub mod ocr_overlay;
+pub mod rename;
 pub mod selection;
 pub mod window;
 
