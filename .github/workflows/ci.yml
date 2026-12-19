@@ -1,0 +1,58 @@
+# Testes unitários, fixtures de OCR e validação dos ficheiros de dados (`meson test`).
+# Corre em Debian 13 (trixie): o Optic precisa de GTK 4.18 e Libadwaita 1.7,
+# que as imagens Ubuntu do GitHub ainda não têm.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  testes:
+    name: Testes (Debian 13)
+    runs-on: ubuntu-latest
+    container: debian:trixie
+    steps:
+      - name: Instalar dependências
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            git ca-certificates \
+            cargo rustc libgtk-4-dev libadwaita-1-dev libgexiv2-dev \
+            blueprint-compiler meson ninja-build \
+            tesseract-ocr tesseract-ocr-por tesseract-ocr-eng \
+            desktop-file-utils appstream gettext libglib2.0-bin
+
+      - uses: actions/checkout@v4
+
+      - name: Cache do Cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            build/rust/target
+          key: cargo-trixie-${{ hashFiles('rust/Cargo.lock') }}
+          restore-keys: cargo-trixie-
+
+      - name: Configurar
+        run: meson setup build --buildtype=release
+
+      - name: Compilar
+        run: meson compile -C build
+
+      - name: Testar
+        # Os testes de fixtures também verificam o tempo do OCR; num runner partilhado
+        # esse tempo varia sem que o resultado esteja errado (como no pacote Debian).
+        env:
+          OPTIC_TEST_NO_TIMING: "1"
+        run: meson test -C build --print-errorlogs
