@@ -58,6 +58,26 @@ xdg-mime default io.github.mr0xff.Optic.desktop image/jpeg image/png image/webp 
 
 O script corre `dpkg-buildpackage -us -uc` sobre o tarball e falha se o `lintian` encontrar erros.
 
+## Integração contínua e versões
+
+Os workflows do GitHub Actions correm num contentor Debian 13, com as mesmas versões de GTK e
+Libadwaita do ambiente de desenvolvimento:
+
+- **CI** (`.github/workflows/ci.yml`): em cada push na `main` e em cada pull request, compila e corre
+  `meson test` (testes unitários, fixtures de OCR e validação do `.desktop`, da metainfo e do GSettings).
+- **Release** (`.github/workflows/release.yml`): quando se publica uma release no GitHub, gera o pacote
+  com `build-aux/make-deb.sh` e anexa-lhe o `.deb`, o tarball das fontes (com as crates), o `.dsc`, o
+  `.debian.tar.xz` e o `SHA256SUMS`. Nos pull requests que mexem no empacotamento só gera os ficheiros,
+  como verificação, e deixa-os nos artefactos da execução.
+
+Para publicar uma versão:
+
+1. Atualizar a versão em `meson.build` e `rust/Cargo.toml`, acrescentar uma entrada em
+   `debian/changelog` (`dch -v X.Y.Z-1`) e um `<release>` na metainfo; integrar na `main`.
+2. No GitHub, *Releases → Draft a new release*, criar a tag `vX.Y.Z` sobre a `main` e publicar.
+   O workflow falha se a tag não corresponder às versões de `meson.build`, `rust/Cargo.toml` e
+   `debian/changelog`.
+
 ## Estrutura
 
 | Pasta | Conteúdo |
@@ -67,6 +87,7 @@ O script corre `dpkg-buildpackage -us -uc` sobre o tarball e falha se o `lintian
 | `tests/fixtures/` | Imagens com texto conhecido e resultados esperados do OCR |
 | `build-aux/` | Scripts de `meson dist` (crates vendorizadas) e de geração do `.deb` |
 | `debian/` | Empacotamento (Fase 5) |
+| `.github/workflows/` | CI (testes) e geração dos artefactos de cada release |
 
 ## Utilização
 

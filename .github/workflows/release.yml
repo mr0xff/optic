@@ -1,0 +1,85 @@
+# Pacote Debian e tarball das fontes.
+#
+# - Release publicada no GitHub (com a tag vX.Y.Z): gera os artefactos e anexa-os à release.
+# - Pull request que mexe no empacotamento, ou execução manual: só gera os artefactos,
+#   para verificar que o pacote continua a compilar (ficam nos artefactos da execução).
+name: Release
+
+on:
+  release:
+    types: [published]
+  pull_request:
+    paths:
+      - debian/**
+      - build-aux/make-deb.sh
+      - build-aux/dist-vendor.sh
+      - meson.build
+      - rust/Cargo.toml
+      - rust/Cargo.lock
+      - .github/workflows/release.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deb:
+    name: Pacote Debian (trixie, amd64)
+    runs-on: ubuntu-latest
+    container: debian:trixie
+    permissions:
+      contents: write # anexar os ficheiros à release
+    steps:
+      - name: Instalar ferramentas
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            git ca-certificates gh \
+            debhelper devscripts equivs lintian dpkg-dev \
+            meson ninja-build cargo
+
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Instalar as dependências de compilação (debian/control)
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          mk-build-deps --install --remove \
+            --tool 'apt-get -y --no-install-recommends' debian/control
+
+      - name: Verificar a versão da tag
+        if: github.event_name == 'release'
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          projeto=$(sed -n "s/^ *version: '\(.*\)',$/\1/p" meson.build | head -n 1)
+          cargo=$(sed -n 's/^version = "\(.*\)"$/\1/p' rust/Cargo.toml | head -n 1)
+          pacote=$(dpkg-parsechangelog -S Version)
+          echo "tag=$tag meson.build=$projeto rust/Cargo.toml=$cargo debian/changelog=$pacote"
+          if [ "$tag" != "$projeto" ] || [ "$cargo" != "$projeto" ] || [ "${pacote%-*}" != "$projeto" ]; then
+            echo "::error::A tag $GITHUB_REF_NAME não corresponde às versões de meson.build ($projeto), rust/Cargo.toml ($cargo) e debian/changelog ($pacote)"
+            exit 1
+          fi
+
+      - name: Gerar o pacote
+        run: build-aux/make-deb.sh _deb
+
+      - name: Juntar os ficheiros
+        run: |
+          mkdir dist
+          cp _deb/*.deb _deb/*.orig.tar.xz _deb/*.debian.tar.xz _deb/*.dsc dist/
+          cd dist
+          sha256sum * > SHA256SUMS
+          cat SHA256SUMS
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: optic-deb
+          path: dist/
+
+      - name: Anexar à release
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh release upload "$GITHUB_REF_NAME" dist/* --clobber
