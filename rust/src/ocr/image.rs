@@ -1,8 +1,9 @@
-//! Imagem para o OCR: orientada (EXIF), limitada a 40 MP e em tons de cinzento.
+//! Imagem para o OCR: orientada (EXIF) e limitada a 40 MP, em duas versões.
 //!
-//! O cinzento é o canal mais claro de cada pixel (max(R, G, B)): fundos coloridos
-//! claros (padrões de segurança de cartões, papel de cor) ficam quase brancos e o
-//! texto escuro, que é escuro nos três canais, mantém o contraste.
+//! - `gray`: o canal mais claro de cada pixel (max(R, G, B)). Fundos coloridos
+//!   claros (padrões de segurança, papel de cor) ficam quase brancos e o texto
+//!   escuro, que é escuro nos três canais, mantém o contraste.
+//! - `color`: a imagem tal como está, para a passagem com limiar adaptativo.
 
 use std::path::Path;
 
@@ -15,8 +16,10 @@ use crate::exif::{oriented_size, read_orientation};
 pub const MAX_OCR_PIXELS: u64 = 40_000_000;
 
 pub struct PreparedImage {
-    /// Imagem orientada/reduzida em tons de cinzento, codificada em PGM.
-    pub data: Vec<u8>,
+    /// Imagem orientada/reduzida em tons de cinzento (canal mais claro), em PGM.
+    pub gray: Vec<u8>,
+    /// A mesma imagem a cores, em PPM.
+    pub color: Vec<u8>,
     /// Tamanho da imagem orientada (antes de reduzir).
     pub width: u32,
     pub height: u32,
@@ -56,7 +59,25 @@ pub fn prepare(path: &Path, max_pixels: u64) -> Result<PreparedImage, OcrError> 
         pixbuf = pixbuf.scale_simple(w, h, InterpType::Bilinear).ok_or_else(failed)?;
     }
     let pixbuf = apply(orientation, &pixbuf).ok_or_else(failed)?;
-    Ok(PreparedImage { data: brightest_channel_pgm(&pixbuf), width, height, scale, orientation })
+    Ok(PreparedImage { gray: brightest_channel_pgm(&pixbuf), color: ppm(&pixbuf), width, height, scale, orientation })
+}
+
+/// PPM (P6) a cores; o alfa é ignorado.
+pub fn ppm(pixbuf: &Pixbuf) -> Vec<u8> {
+    let (w, h) = (pixbuf.width() as usize, pixbuf.height() as usize);
+    let n = pixbuf.n_channels() as usize;
+    let stride = pixbuf.rowstride() as usize;
+    let bytes = pixbuf.read_pixel_bytes();
+    let header = format!("P6\n{w} {h}\n255\n");
+    let mut out = Vec::with_capacity(header.len() + w * h * 3);
+    out.extend_from_slice(header.as_bytes());
+    for y in 0..h {
+        let row = &bytes[y * stride..];
+        for x in 0..w {
+            out.extend_from_slice(&row[x * n..x * n + 3]);
+        }
+    }
+    out
 }
 
 /// PGM (P5) com max(R, G, B) de cada pixel; o alfa é ignorado.
@@ -91,7 +112,9 @@ mod tests {
     fn upright_image_is_passed_through() {
         let img = prepare(&fixture("pagina-a4.png"), MAX_OCR_PIXELS).unwrap();
         assert_eq!((img.width, img.height, img.scale), (2480, 3508, 1.0));
-        assert!(img.data.starts_with(b"P5\n2480 3508\n255\n"));
+        assert!(img.gray.starts_with(b"P5\n2480 3508\n255\n"));
+        assert!(img.color.starts_with(b"P6\n2480 3508\n255\n"));
+        assert_eq!(img.color.len(), "P6\n2480 3508\n255\n".len() + 2480 * 3508 * 3);
     }
 
     #[test]
@@ -99,7 +122,8 @@ mod tests {
         let img = prepare(&fixture("aviso-exif6.jpg"), MAX_OCR_PIXELS).unwrap();
         assert_eq!(img.orientation, 6);
         assert_eq!((img.width, img.height), (1600, 1200));
-        assert!(img.data.starts_with(b"P5\n1600 1200\n255\n"));
+        assert!(img.gray.starts_with(b"P5\n1600 1200\n255\n"));
+        assert!(img.color.starts_with(b"P6\n1600 1200\n255\n"));
     }
 
     #[test]

@@ -112,8 +112,33 @@ pub fn parse_tsv(tsv: &str, scale: f32) -> Result<Vec<TextBox>, OcrError> {
 
 #[derive(Default)]
 struct Running {
-    pid: Option<u32>,
+    pids: Vec<u32>,
     cancelled: bool,
+}
+
+/// Uma passagem do Tesseract: que imagem lhe dar e com que opções.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Pass {
+    /// Canal mais claro, limiar global (Otsu): o melhor para texto desfocado.
+    Gray,
+    /// Imagem a cores, limiar adaptativo (Sauvola): o melhor quando a iluminação
+    /// ou o fundo variam muito (um cartão claro em cima de uma mesa, sombras).
+    Adaptive,
+}
+
+/// Uma primeira passagem com pelo menos isto é aceite sem a segunda.
+const GOOD_WORDS: usize = 20;
+const GOOD_MEAN_CONFIDENCE: f32 = 0.9;
+
+fn good_enough(boxes: &[TextBox]) -> bool {
+    boxes.len() >= GOOD_WORDS
+        && boxes.iter().map(|b| b.confidence).sum::<f32>() / boxes.len() as f32 >= GOOD_MEAN_CONFIDENCE
+}
+
+/// Pontos de um resultado: Σ confiança × caracteres das palavras aceites. Lixo
+/// (símbolos soltos, confiança baixa) quase não conta.
+pub fn score(boxes: &[TextBox]) -> f32 {
+    boxes.iter().map(|b| b.confidence * b.text.chars().count() as f32).sum()
 }
 
 pub struct TesseractEngine {
@@ -132,13 +157,32 @@ impl TesseractEngine {
         let cpus = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2);
         Ok(Self {
             languages: usable_languages(languages, installed_languages())?,
-            // Deixa pelo menos um núcleo livre para a interface.
             threads: cpus.saturating_sub(1).clamp(1, 4),
             running: Mutex::new(Running::default()),
         })
     }
 
+    /// Primeiro a passagem `Gray`; se o resultado for fraco, também a `Adaptive`,
+    /// e fica a que tem mais pontos. Nenhuma das duas serve para todas as fotos: o
+    /// limiar global perde cartões claros sobre fundos ainda mais claros (zero
+    /// palavras), o adaptativo perde texto desfocado. Texto limpo (uma página, um
+    /// documento digitalizado) fica com uma só passagem.
     pub fn recognize_prepared(&self, image: &PreparedImage) -> Result<Vec<TextBox>, OcrError> {
+        self.running.lock().unwrap().cancelled = false;
+        let gray = self.run_pass(image, Pass::Gray);
+        if matches!(&gray, Ok(boxes) if good_enough(boxes)) || matches!(gray, Err(OcrError::Cancelled)) {
+            return gray;
+        }
+        let adaptive = self.run_pass(image, Pass::Adaptive);
+        match (gray, adaptive) {
+            (_, Err(OcrError::Cancelled)) => Err(OcrError::Cancelled),
+            (Ok(g), Ok(a)) => Ok(if score(&a) > score(&g) { a } else { g }),
+            (Ok(only), Err(_)) | (Err(_), Ok(only)) => Ok(only),
+            (Err(e), Err(_)) => Err(e),
+        }
+    }
+
+    fn run_pass(&self, image: &PreparedImage, pass: Pass) -> Result<Vec<TextBox>, OcrError> {
         let mut cmd = if which("nice").is_some() {
             let mut c = Command::new("nice");
             c.args(["-n", "10", "tesseract"]);
@@ -146,7 +190,11 @@ impl TesseractEngine {
         } else {
             Command::new("tesseract")
         };
-        cmd.args(["stdin", "stdout", "-l", &self.languages, "--psm", "3", "tsv"])
+        cmd.args(["stdin", "stdout", "-l", &self.languages, "--psm", "3"]);
+        if pass == Pass::Adaptive {
+            cmd.args(["-c", "thresholding_method=2"]);
+        }
+        cmd.arg("tsv")
             .env("OMP_THREAD_LIMIT", self.threads.to_string())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -154,26 +202,31 @@ impl TesseractEngine {
 
         let mut child = {
             let mut running = self.running.lock().unwrap();
+            if running.cancelled {
+                return Err(OcrError::Cancelled);
+            }
             let child = cmd.spawn().map_err(|e| OcrError::Failed(format!("não foi possível correr o tesseract: {e}")))?;
-            running.pid = Some(child.id());
-            running.cancelled = false;
+            running.pids.push(child.id());
             child
         };
+        let pid = child.id();
         // Escrever a imagem numa thread à parte para nunca bloquear com os pipes cheios.
-        let writer = child.stdin.take().map(|mut stdin| {
-            let data = image.data.clone();
-            std::thread::spawn(move || {
-                let _ = stdin.write_all(&data);
-            })
+        let data = match pass {
+            Pass::Gray => &image.gray,
+            Pass::Adaptive => &image.color,
+        };
+        let output = std::thread::scope(|scope| {
+            if let Some(mut stdin) = child.stdin.take() {
+                scope.spawn(move || {
+                    let _ = stdin.write_all(data);
+                });
+            }
+            child.wait_with_output()
         });
-        let output = child.wait_with_output();
-        if let Some(w) = writer {
-            let _ = w.join();
-        }
         let cancelled = {
             let mut running = self.running.lock().unwrap();
-            running.pid = None;
-            std::mem::take(&mut running.cancelled)
+            running.pids.retain(|p| *p != pid);
+            running.cancelled
         };
         if cancelled {
             return Err(OcrError::Cancelled);
@@ -197,8 +250,8 @@ impl OcrEngine for TesseractEngine {
 
     fn cancel(&self) {
         let mut running = self.running.lock().unwrap();
-        if let Some(pid) = running.pid {
-            running.cancelled = true;
+        running.cancelled = true;
+        for &pid in &running.pids {
             // SAFETY: kill(2) só envia um sinal. O pid é de um filho nosso; entre o fim
             // de wait_with_output e a limpeza do pid há uma janela de microssegundos
             // em que o pid já foi recolhido, mas a sua reutilização aí é improvável.
@@ -211,6 +264,18 @@ impl OcrEngine for TesseractEngine {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn score_prefers_confident_text_over_noise() {
+        let word = |text: &str, confidence: f32| TextBox {
+            text: text.into(), x: 0.0, y: 0.0, w: 1.0, h: 1.0, quad: [(0.0, 0.0); 4],
+            block: 1, line: 0, word: 1, confidence,
+        };
+        let text = [word("DRIVING", 0.95), word("LICENCE", 0.93)];
+        let noise = [word("|", 0.5), word("a", 0.45), word("Ys", 0.6), word("1", 0.5), word("ES", 0.55)];
+        assert!(score(&text) > score(&noise));
+        assert_eq!(score(&[]), 0.0);
+    }
+
     use super::*;
 
     const HEADER: &str = "level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext";

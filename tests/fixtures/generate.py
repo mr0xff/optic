@@ -122,10 +122,15 @@ def tilted() -> tuple[cairo.ImageSurface, list[str]]:
     return surf, ' '.join(TILTED_LINES).split()
 
 
-def card_photo() -> tuple[GdkPixbuf.Pixbuf, list[str]]:
-    """Foto de telemóvel (1500×2000) de um cartão com padrão de segurança colorido,
-    texto pequeno e escuro, desfocada (desenhada a 1/3 e ampliada)."""
-    w, h, k = 1500, 2000, 1 / 3
+def card_photo(dark: bool = False) -> tuple[GdkPixbuf.Pixbuf, list[str]]:
+    """Foto de telemóvel (1500×2000) de um cartão com padrão de segurança colorido.
+
+    - dark=False: cartão claro, texto pequeno pouco contrastado, desfocado
+      (desenhado a 1/3 e ampliado).
+    - dark=True: cartão nítido mas bem mais escuro do que a mesa: um limiar global
+      para a foto inteira cai entre os dois e o cartão fica todo preto.
+    """
+    w, h, k = 1500, 2000, (1 / 2 if dark else 1 / 3)
     surf = cairo.ImageSurface(cairo.FORMAT_RGB24, round(w * k), round(h * k))
     cr = cairo.Context(surf)
     cr.scale(k, k)
@@ -148,9 +153,10 @@ def card_photo() -> tuple[GdkPixbuf.Pixbuf, list[str]]:
     cr.arc(cx + r, cy + r, r, math.pi, 3 * math.pi / 2)
     cr.close_path()
     card = cairo.LinearGradient(cx, cy, cx + cw, cy + ch)
-    card.add_color_stop_rgb(0, 0.78, 0.84, 0.95)
-    card.add_color_stop_rgb(0.5, 0.92, 0.82, 0.90)
-    card.add_color_stop_rgb(1, 0.90, 0.80, 0.88)
+    tint = 0.62 if dark else 1.0
+    card.add_color_stop_rgb(0, 0.78 * tint, 0.84 * tint, 0.95 * tint)
+    card.add_color_stop_rgb(0.5, 0.92 * tint, 0.82 * tint, 0.90 * tint)
+    card.add_color_stop_rgb(1, 0.90 * tint, 0.80 * tint, 0.88 * tint)
     cr.set_source(card)
     cr.fill_preserve()
     cr.save()
@@ -195,7 +201,7 @@ def card_photo() -> tuple[GdkPixbuf.Pixbuf, list[str]]:
         cr.set_font_size(17)
         cr.move_to(cx + 285, cy + y)
         cr.show_text(num)
-        cr.set_source_rgb(0.28, 0.25, 0.30)
+        cr.set_source_rgb(*((0.05, 0.04, 0.06) if dark else (0.28, 0.25, 0.30)))
         cr.select_font_face('DejaVu Sans', cairo.FONT_SLANT_NORMAL,
                             cairo.FONT_WEIGHT_BOLD if bold else cairo.FONT_WEIGHT_NORMAL)
         cr.set_font_size(22)
@@ -260,6 +266,11 @@ def main() -> None:
     photo, words = card_photo()
     photo.savev(str(HERE / 'cartao-foto.jpg'), 'jpeg', ['quality'], ['50'])
     write_case('cartao-foto', 'cartao-foto.jpg', words, min_ratio=0.6)
+
+    # Cartão escuro sobre uma mesa clara: precisa do limiar adaptativo.
+    photo, words = card_photo(dark=True)
+    photo.savev(str(HERE / 'cartao-mesa.jpg'), 'jpeg', ['quality'], ['85'])
+    write_case('cartao-mesa', 'cartao-mesa.jpg', words, min_ratio=0.8)
     print('fixtures geradas em', HERE)
 
 

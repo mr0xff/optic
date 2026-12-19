@@ -20,3 +20,4 @@ mínima de coincidência (`difflib.SequenceMatcher`). `max_seconds` e `oriented_
 | `aviso-exif6` | Foto gravada deitada com orientação EXIF 6; as caixas têm de vir em coordenadas da imagem direita (1600×1200) |
 | `inclinado` | Texto rodado 4° |
 | `cartao-foto` | Foto (1500×2000) de um cartão com dados inventados: texto pequeno e escuro sobre um padrão colorido, desfocado e em JPEG de qualidade 50 |
+| `cartao-mesa` | Foto de um cartão escuro e nítido (dados inventados) sobre uma mesa clara: um limiar global deixa o cartão todo preto e só o limiar adaptativo o lê |
