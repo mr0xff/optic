@@ -6,7 +6,7 @@
 //!        anim:segundos, dbl:i, tri:i, shift:i, drag:i:j, menu:i, clip,
 //!        edit:<op> (v2: cw, ccw, fh, fv, s<graus>, crop<x>,<y>,<w>,<h>,
 //!        ratio<w>x<h>, whole, result, reset), centre (ponto da imagem no centro),
-//!        pan:dx:dy, roundtrip (erro máximo de widget_to_image ∘ image_to_widget),
+//!        trace:<ação> (escala por frame durante uma animação), pan:dx:dy, roundtrip (erro máximo de widget_to_image ∘ image_to_widget),
 //!        ou o nome de uma ação da janela (next, zoom-in, text-mode, copy, ...).
 //! Requer OPTIC_PKGDATADIR com optic.gresource.
 
@@ -30,6 +30,10 @@ fn render(widget: &impl IsA<gtk::Widget>, path: &std::path::Path) {
     let texture = renderer.render_texture(&node, Some(&graphene::Rect::new(0.0, 0.0, w as f32, h as f32)));
     texture.save_to_png(path).unwrap();
     println!("shot {} {w}x{h}", path.display());
+}
+
+fn parts_name(v: &[String]) -> usize {
+    v.len()
 }
 
 fn word_point(win: &OpticWindow, i: usize, fx: f32, fy: f32) -> (f64, f64) {
@@ -197,7 +201,7 @@ fn main() -> glib::ExitCode {
                             }
                             st.1 = t;
                             let phase = (t - start) as f64 / 1e6;
-                            c.zoom_to(c.fit_scale() * (1.6 + 0.5 * (phase * 4.0).sin()), Some((400.0, 300.0)));
+                            c.zoom_to_now(c.fit_scale() * (1.6 + 0.5 * (phase * 4.0).sin()), Some((400.0, 300.0)));
                             if (t - start) as f64 >= secs * 1e6 {
                                 let mut d = st.2.clone();
                                 d.sort_by(|a, b| a.partial_cmp(b).unwrap());
@@ -211,6 +215,30 @@ fn main() -> glib::ExitCode {
                             }
                             glib::ControlFlow::Continue
                         });
+                    }
+                    "trace" => {
+                        // Escala e deslocamento em cada frame durante 350 ms após a ação.
+                        let samples: Rc<RefCell<(Option<i64>, Vec<String>, i32)>> = Rc::new(RefCell::new((None, Vec::new(), 0)));
+                        let s2 = samples.clone();
+                        canvas.add_tick_callback(move |c, clock| {
+                            let t = clock.frame_time();
+                            let mut st = s2.borrow_mut();
+                            let start = *st.0.get_or_insert(t);
+                            let (ox, oy) = c.offset();
+                            let ms = (t - start) as f64 / 1000.0;
+                            st.1.push(format!("{ms:.0}ms:{:.3}@({ox:.0},{oy:.0})", c.scale()));
+                            if c.is_animating() { st.2 += 1; }
+                            if ms >= 350.0 {
+                                println!("trace {} frames_animados={} | {}", parts_name(&st.1), st.2, st.1.join(" "));
+                                return glib::ControlFlow::Break;
+                            }
+                            glib::ControlFlow::Continue
+                        });
+                        // "trace:zoom-in*3" ativa a ação 3 vezes seguidas (como degraus de roda).
+                        let (action, times) = parts[1].split_once('*').map_or((parts[1], 1), |(a, n)| (a, n.parse().unwrap()));
+                        for _ in 0..times {
+                            let _ = WidgetExt::activate_action(&win, &format!("win.{action}"), None);
+                        }
                     }
                     name => {
                         let _ = WidgetExt::activate_action(&win, &format!("win.{name}"), None);
