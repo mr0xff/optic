@@ -16,7 +16,7 @@ override_dh_auto_configure:
 	mkdir -p $(CARGO_HOME)
 	printf '[source.crates-io]\nreplace-with = "vendored"\n\n[source.vendored]\ndirectory = "%s"\n' \
 		"$(CURDIR)/rust/vendor" > $(CARGO_HOME)/config.toml
-	dh_auto_configure -- -Dimpl=rust
+	dh_auto_configure
 
 execute_after_dh_auto_clean:
 	rm -rf debian/cargo_home

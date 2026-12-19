@@ -1,5 +1,5 @@
-//! Arranca o Optic dentro do processo e executa ações para verificar a paridade
-//! com a versão Python (capturas, zoom, seleção, área de transferência).
+//! Arranca o Optic dentro do processo e executa ações para verificar a interface
+//! sem rato nem ecrã (capturas, zoom, seleção, área de transferência, edição).
 //!
 //! Uso: cargo run --release --example harness -- <saida> <imagem> "<ação>;<ação>;..."
 //! Ações: shot, canvas, resize:WxH, info, wait, ocr (espera pelas caixas),

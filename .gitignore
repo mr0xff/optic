@@ -1,12 +1,9 @@
 /build/
-/_build/
 /_install/
+/_build/
 /build-rust/
 /_install-rust/
 /rust/target/
-__pycache__/
-*.pyc
-.venv/
 /debian/.debhelper/
 /debian/optic/
 /debian/files

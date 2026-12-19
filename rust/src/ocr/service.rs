@@ -1,10 +1,10 @@
-//! Porta de src/ocr/service.py: motor numa thread de trabalho, com cache.
+//! Serviço de OCR: motor numa thread de trabalho, com cache.
 //!
 //! - Só há um pedido pendente: um pedido novo substitui o anterior e
 //!   interrompe o reconhecimento em curso, se for de outra imagem.
 //! - Cache por (caminho, mtime, tamanho, motor, idiomas), em memória e em
-//!   `$XDG_CACHE_HOME/optic/ocr/`, com a mesma chave e o mesmo JSON da versão
-//!   Python: as duas implementações partilham a cache.
+//!   `$XDG_CACHE_HOME/optic/ocr/` (JSON com `format`; mudar o formato invalida
+//!   as entradas antigas).
 //! - Os resultados chegam à thread principal por um `async_channel`.
 
 use std::collections::VecDeque;
@@ -21,7 +21,7 @@ use super::{create_engine, OcrEngine, OcrError, OcrResult, TextBox};
 pub const CACHE_FORMAT: u64 = 1;
 const MEMORY_CACHE_SIZE: usize = 32;
 
-/// Igual a `cache_key()` em Python: sha256 de "formato\0caminho\0mtime_ns\0tamanho\0motor\0idiomas".
+/// sha256 de "formato\0caminho\0mtime_ns\0tamanho\0motor\0idiomas".
 pub fn cache_key(path: &Path, engine: &str, languages: &str) -> Option<String> {
     let meta = std::fs::metadata(path).ok()?;
     let abs = abspath(path)?;
@@ -34,7 +34,7 @@ pub fn cache_key(path: &Path, engine: &str, languages: &str) -> Option<String> {
     Some(format!("{:x}", Sha256::digest(raw.as_bytes())))
 }
 
-/// Como `os.path.abspath` em Python: absoluto e sem `.`/`..`, sem resolver links.
+/// Caminho absoluto e sem `.`/`..`, sem resolver links.
 pub fn abspath(path: &Path) -> Option<PathBuf> {
     use std::path::Component;
     let abs = std::path::absolute(path).ok()?;
@@ -303,15 +303,15 @@ mod tests {
     }
 
     #[test]
-    fn reads_python_cache_format() {
-        let py = r#"{"format": 1, "boxes": [["SAÍDA", 177.0, 256.0, 370.0, 99.0, [[177.0, 256.0], [547.0, 256.0], [547.0, 355.0], [177.0, 355.0]], 1, 0, 1, 0.96492615]]}"#;
-        let boxes = boxes_from_json(py).unwrap();
+    fn reads_cache_format_1() {
+        let cached = r#"{"format": 1, "boxes": [["SAÍDA", 177.0, 256.0, 370.0, 99.0, [[177.0, 256.0], [547.0, 256.0], [547.0, 355.0], [177.0, 355.0]], 1, 0, 1, 0.96492615]]}"#;
+        let boxes = boxes_from_json(cached).unwrap();
         assert_eq!(boxes[0].text, "SAÍDA");
         assert_eq!(boxes[0].quad[2], (547.0, 355.0));
     }
 
     #[test]
-    fn key_matches_python_definition() {
+    fn cache_key_depends_on_file_and_settings() {
         let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures/pagina-a4.png");
         let key = cache_key(&path, "tesseract", "por+eng").unwrap();
         assert_eq!(key.len(), 64);

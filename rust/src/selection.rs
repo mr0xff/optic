@@ -1,4 +1,4 @@
-//! Porta de src/selection.py: modelo de seleção de texto, sem GTK.
+//! Modelo de seleção de texto, sem GTK.
 //!
 //! As palavras são as `TextBox` do OCR, na ordem da lista (= ordem de
 //! leitura). Uma seleção é um intervalo contíguo de índices, como num editor.

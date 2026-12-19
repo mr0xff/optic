@@ -4,7 +4,7 @@
 
 ## Visão e metas
 
-O Optic é um visualizador de imagens GTK4/Libadwaita para Debian que abre fotos instantaneamente e permite selecionar e copiar o texto contido nelas, como no Fotos do Windows. Começa como protótipo em Python (PyGObject) e é portado para Rust (gtk4-rs) sem reescrever a interface.
+O Optic é um visualizador de imagens GTK4/Libadwaita para Debian que abre fotos instantaneamente e permite selecionar e copiar o texto contido nelas, como no Fotos do Windows. Começa como protótipo em Python (PyGObject) e é portado para Rust (gtk4-rs) sem reescrever a interface. O protótipo Python cumpriu as Fases 1–3 e foi removido depois da Fase 6 (tag `prototipo-python`); o desenvolvimento continua só em Rust.
 
 | Meta | Alvo protótipo Python | Alvo final Rust | Como medir |
 | --- | --- | --- | --- |
@@ -20,21 +20,19 @@ O alvo de 150 ms só é realista em Rust: em Python, importar o interpretador, o
 
 ## Stack tecnológica
 
-Toda a aplicação assenta nas mesmas bibliotecas C nas duas fases, para que a migração seja uma tradução de lógica e não uma reescrita.
+A aplicação assenta nas bibliotecas C do GNOME; o protótipo Python usou as mesmas, por isso a migração foi uma tradução de lógica e não uma reescrita.
 
-| Camada | Fase Python | Fase Rust | Nota |
-| --- | --- | --- | --- |
-| Interface | GTK4 + Libadwaita via PyGObject | `gtk4` + `libadwaita` (gtk4-rs) | Visual GNOME nativo, gestos de touchpad (pinça, deslizar) |
-| Definição de UI | Blueprint `.blp` → `.ui` | Os mesmos `.ui`, embutidos via GResource | Ficheiros reutilizados sem alterações |
-| Carregamento de imagem | `Gdk.Texture` numa thread de trabalho (ver regra 1) | `gdk::Texture`, ou `glycin` para decodificação isolada | Orientação EXIF tem de ser aplicada à parte (ver riscos) |
-| OCR — opção A | Binário `tesseract` com saída TSV (`subprocess`) | Crates `tesseract` ou `leptess` | Devolve caixas por palavra, com linha e bloco; empacotado no Debian |
-| OCR — opção B | RapidOCR via pacote `rapidocr` + `onnxruntime` | `ort` + pré/pós-processamento próprio | Melhor em fotos; devolve caixas por **linha**, não por palavra |
-| Build | Meson | Meson a chamar o Cargo | Padrão GNOME; compila Blueprint, GResource, `.desktop` e metainfo |
-| Empacotamento | `.deb` via `dpkg-buildpackage` (debhelper + Meson) | O mesmo; `cargo-deb` só se se abandonar o Meson | Flatpak como alvo secundário |
+| Camada | Implementação | Nota |
+| --- | --- | --- |
+| Interface | `gtk4` + `libadwaita` (gtk4-rs) | Visual GNOME nativo, gestos de touchpad (pinça, deslizar) |
+| Definição de UI | Blueprint `.blp` → `.ui`, embutidos via GResource | `data/ui/` |
+| Carregamento de imagem | `gdk::Texture` numa thread de trabalho (ver regra 1) | Orientação EXIF aplicada à parte (ver riscos); `glycin` como alternativa para decodificação isolada |
+| OCR — opção A | Binário `tesseract` com saída TSV | Devolve caixas por palavra, com linha e bloco; empacotado no Debian |
+| OCR — opção B | RapidOCR com `ort` + pré/pós-processamento próprio (por implementar) | Melhor em fotos; devolve caixas por **linha**, não por palavra |
+| Build | Meson a chamar o Cargo | Padrão GNOME; compila Blueprint, GResource, `.desktop` e metainfo |
+| Empacotamento | `.deb` via `dpkg-buildpackage` (debhelper + Meson) | Flatpak como alvo secundário |
 
-O pacote Python `rapidocr-onnxruntime` está a ser descontinuado a favor de `rapidocr`, que já não instala o ONNX Runtime automaticamente ([documentação RapidOCR](https://rapidai.github.io/RapidOCRDocs/main/install_usage/rapidocr/install.md)). Recomendação: começar com Tesseract (está no Debian, dá caixas por palavra) e manter RapidOCR como segundo motor atrás da mesma interface.
-
-O `python3-pytesseract` não existe no Debian 13. Também não faz falta: o `pytesseract` limita-se a chamar o binário `tesseract` e importa o Pillow, o que contraria a regra 1. O motor chama diretamente `tesseract <imagem> stdout -l <idiomas> tsv`, que devolve as mesmas colunas de `image_to_data` (`block_num`, `par_num`, `line_num`, `word_num`, `conf`).
+O motor Tesseract chama diretamente `tesseract <imagem> stdout -l <idiomas> tsv` (colunas `block_num`, `par_num`, `line_num`, `word_num`, `conf`); não usa as crates `tesseract`/`leptess`, para não ligar a `libtesseract` ao binário.
 
 Versões de referência no Debian 13 (trixie): GTK 4.18 e Libadwaita 1.7 ([gtk4](https://packages.debian.org/de/trixie/libgtk-4-dev), [libadwaita](https://packages.debian.org/tr/source/trixie/libadwaita-1)). Não usar APIs mais recentes do que estas sem verificar primeiro.
 
@@ -45,13 +43,13 @@ O Optic tem cinco componentes desacoplados: três vivem na thread principal do G
 ```mermaid
 flowchart LR
     subgraph principal["Thread principal (GTK)"]
-        W["Janela e galeria (window.py)<br/>HeaderBar, navegação na pasta, atalhos"]
-        C["OpticCanvas (canvas.py)<br/>textura, zoom e arrasto em do_snapshot()"]
-        O["OcrOverlay (ocr_overlay.py)<br/>caixas, seleção e Ctrl+C"]
+        W["Janela e galeria (window.rs)<br/>HeaderBar, navegação na pasta, atalhos"]
+        C["OpticCanvas (canvas.rs)<br/>textura, edição, zoom e arrasto em snapshot()"]
+        O["OcrOverlay (ocr_overlay.rs)<br/>caixas, seleção e Ctrl+C"]
     end
     subgraph trabalho["Threads de trabalho"]
-        L["Carregador de imagem<br/>Gdk.Texture + EXIF"]
-        E["Motor OCR (ocr/)<br/>Tesseract ou RapidOCR, carregado só a pedido"]
+        L["Carregador de imagem (loader.rs)<br/>gdk::Texture + EXIF"]
+        E["Motor OCR (ocr/)<br/>Tesseract, iniciado só a pedido"]
     end
     W -- caminho --> L
     L -- textura --> C
@@ -66,22 +64,20 @@ O carregador entrega a textura ao canvas assim que a imagem é decodificada; o O
 
 O motor devolve uma lista de `TextBox` em coordenadas de pixel da imagem já orientada, nunca em coordenadas de ecrã.
 
-```python
-@dataclass(frozen=True)
-class TextBox:
-    text: str                 # uma palavra
-    x: float                  # retângulo envolvente, pixels da imagem
-    y: float
-    w: float
-    h: float
-    quad: tuple[tuple[float, float], ...]  # 4 cantos, para texto inclinado
-    block: int                # ordem de leitura: bloco → linha → palavra
-    line: int
-    word: int
-    confidence: float         # 0.0–1.0
+```rust
+pub struct TextBox {
+    pub text: String,          // uma palavra
+    pub x: f32,                // retângulo envolvente, pixels da imagem
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+    pub quad: [(f32, f32); 4], // 4 cantos, para texto inclinado
+    pub block: u32,            // ordem de leitura: bloco → linha → palavra
+    pub line: u32,
+    pub word: u32,
+    pub confidence: f32,       // 0.0–1.0
+}
 ```
-
-Equivalente em Rust: `struct TextBox { text: String, x: f32, y: f32, w: f32, h: f32, quad: [(f32, f32); 4], block: u32, line: u32, word: u32, confidence: f32 }`.
 
 Regras do contrato:
 
@@ -90,27 +86,26 @@ Regras do contrato:
 - Palavras com `confidence` abaixo de 0,4 são descartadas pelo motor, não pela interface.
 - O pedido leva `(image_id, caminho)`; a resposta repete o `image_id` para a janela ignorar resultados obsoletos.
 
-## Regras de ouro na fase Python
+## Regras de ouro
 
-Cada regra existe para que o código Python tenha um equivalente direto em gtk4-rs.
+Nasceram na fase Python para que o protótipo tivesse um equivalente direto em gtk4-rs; continuam a valer no código Rust.
 
-1. **Imagens só via GDK, nunca na thread da UI.** Nada de Pillow ou OpenCV na interface. Usar `Gdk.Texture.new_from_filename()` (Rust: `gdk::Texture::from_filename()`), mas chamá-lo numa thread de trabalho e entregar a textura com `GLib.idle_add()`: decodificar um JPEG de 12 MP bloqueia a janela durante dezenas de milissegundos.
-2. **O canvas é um widget próprio, não um `Gtk.Picture`.** `Gtk.Picture` só escala para caber; não faz zoom nem arrasto. Criar `OpticCanvas(Gtk.Widget)` que desenha a textura em `do_snapshot()` com uma matriz de transformação (escala + deslocamento). Em Rust é um `glib::subclass` com o mesmo método.
+1. **Imagens só via GDK, nunca na thread da UI.** `gdk::Texture::from_filename()` numa thread de trabalho, com a textura entregue à thread principal por um canal: decodificar um JPEG de 12 MP bloqueia a janela durante dezenas de milissegundos.
+2. **O canvas é um widget próprio, não um `gtk::Picture`.** `gtk::Picture` só escala para caber; não faz zoom nem arrasto. `OpticCanvas` é um `glib::subclass` de `gtk::Widget` que desenha a textura em `snapshot()` com uma matriz de transformação.
 3. **Uma única fonte de verdade para coordenadas.** O canvas expõe `image_to_widget()` e `widget_to_image()`. O overlay OCR usa só estas funções; nunca recalcula o zoom por conta própria. É isto que garante que os retângulos acompanham o zoom e o redimensionamento.
-4. **Motor de OCR isolado atrás de uma interface.** O resto da aplicação só conhece `OcrEngine.recognize(caminho) -> list[TextBox]` (ver contrato abaixo). Tesseract ou RapidOCR ficam em módulos separados que implementam essa interface.
-5. **Arranque em duas fases.** A imagem aparece primeiro; o módulo de OCR nem sequer é importado até o primeiro frame estar desenhado ou o utilizador ativar o modo texto. Em Python, importar o motor de OCR ou o `onnxruntime` no topo do ficheiro anula a meta de arranque.
-6. **Threads com regras claras.** O trabalho pesado corre em `threading.Thread` (Rust: `gio::spawn_blocking` ou `std::thread`); só a thread principal toca em widgets. Cada pedido de OCR leva um identificador de imagem, e resultados de uma imagem que já não está aberta são descartados.
-7. **Estado em objetos simples.** Usar `dataclasses` imutáveis para `TextBox` e para o estado do visualizador. Mapeiam diretamente para `struct` em Rust.
+4. **Motor de OCR isolado atrás de uma interface.** O resto da aplicação só conhece o trait `OcrEngine::recognize(caminho) -> Result<Vec<TextBox>, OcrError>` (ver contrato acima). Cada motor fica num módulo próprio que implementa o trait.
+5. **Arranque em duas fases.** A imagem aparece primeiro; o serviço de OCR só é iniciado depois de o primeiro frame estar desenhado ou quando o utilizador ativa o modo texto.
+6. **Threads com regras claras.** O trabalho pesado corre em `std::thread` (ou `gio::spawn_blocking`); só a thread principal toca em widgets. Cada pedido de OCR leva um identificador de imagem, e resultados de uma imagem que já não está aberta são descartados.
+7. **Estado em objetos simples.** `TextBox`, `EditState` e o estado do visualizador são `struct` imutáveis, sem GTK, testáveis à parte.
 
 ## Estrutura do repositório
 
-A estrutura segue o padrão das apps GNOME e já reserva o lugar do código Rust, para que a Fase 4 não mexa em `data/`. ID da aplicação: `io.github.mr0xff.Optic`.
+A estrutura segue o padrão das apps GNOME. ID da aplicação: `io.github.mr0xff.Optic`.
 
 ```
 optic/
-├── meson.build                 # projeto raiz; opção -Dimpl=python|rust
-├── meson_options.txt
-├── data/                       # partilhado pelas duas implementações
+├── meson.build                 # projeto raiz: data/ e rust/
+├── data/
 │   ├── ui/
 │   │   ├── window.blp
 │   │   └── shortcuts.blp
@@ -118,31 +113,21 @@ optic/
 │   ├── io.github.mr0xff.Optic.desktop.in     # MimeType=image/jpeg;image/png;...
 │   ├── io.github.mr0xff.Optic.metainfo.xml.in
 │   ├── io.github.mr0xff.Optic.gschema.xml    # preferências (motor OCR, idioma)
+│   ├── optic.1                               # página de manual
 │   ├── icons/
 │   └── meson.build
-├── src/                        # Fases 1–3 (Python)
-│   ├── optic.in                # script de arranque gerado pelo Meson
-│   ├── main.py                 # Adw.Application
-│   ├── window.py               # shell + navegação na pasta
-│   ├── canvas.py               # OpticCanvas: textura, zoom, arrasto, transformações
-│   ├── ocr_overlay.py          # desenho das caixas, seleção, clipboard
-│   ├── ocr/
-│   │   ├── engine.py           # interface OcrEngine + TextBox
-│   │   ├── tesseract.py
-│   │   └── rapid.py
-│   └── meson.build
-├── rust/                       # Fase 4
+├── rust/
 │   ├── Cargo.toml
-│   ├── src/                    # main.rs, window.rs, canvas.rs, ocr_overlay.rs, ocr/; v2: edit.rs, crop_overlay.rs, export.rs
+│   ├── src/                    # main.rs, window.rs, canvas.rs, ocr_overlay.rs, selection.rs, ocr/; v2: edit.rs, crop_overlay.rs, export.rs
+│   ├── tests/fixtures.rs       # motor OCR contra tests/fixtures
+│   ├── examples/harness.rs     # arranca a janela e executa ações (capturas, seleção, edição)
 │   └── meson.build             # custom_target que chama o cargo
 ├── tests/
-│   ├── fixtures/               # imagens com texto conhecido + .json esperado
-│   └── test_ocr_engine.py
-├── debian/                     # Fase 5: control, rules, changelog, copyright
+│   └── fixtures/               # imagens com texto conhecido + .json esperado; generate.py
+├── build-aux/                  # dist-vendor.sh (crates no tarball), make-deb.sh
+├── debian/                     # control, rules, changelog, copyright
 └── README.md
 ```
-
-Os `tests/fixtures` servem as duas fases: o mesmo conjunto de imagens e de resultados esperados valida o motor Python e o motor Rust.
 
 ## Roadmap
 
@@ -183,7 +168,7 @@ A v2 acrescenta um editor com recorte, rotação, espelho e endireitar, no estil
 
 **Fora de âmbito (v2):** remover objetos (`artefacts/fallback-de-loading.png`; exige um modelo de *inpainting*, ver decisões), melhorar/filtros/estilos, proporções de redes sociais, edição em lote.
 
-A v2 é desenvolvida só em Rust. A implementação Python fica congelada na v1 (ver decisões em aberto); o modelo de edição é puro e testável, como `selection.rs`.
+A v2 é desenvolvida só em Rust; o modelo de edição é puro e testável, como `selection.rs`.
 
 ### Interação
 
@@ -282,7 +267,7 @@ Mantêm-se as regras do Roadmap: cada fase fecha quando todos os critérios pass
 
 **Decisões em aberto (v2)**
 
-- [x] Implementação Python: congelada na v1; a v2 é só em Rust
+- [x] Implementação Python: removida depois da Fase 6 (tag `prototipo-python`); a v2 é só em Rust
 - [ ] Metadados ao guardar: preservar com `gexiv2` (recomendado; acrescenta `libgexiv2-2` às dependências) ou descartar
 - [ ] Rotação sem perdas com `jpegtran` (`libjpeg-turbo-progs`) quando só há rotação/espelho/recorte alinhado
 - [ ] Remover objetos: fica para uma v3 com um modelo de *inpainting* local (ex.: LaMa em ONNX), sujeito à licença e ao tamanho do modelo
@@ -297,7 +282,6 @@ O maior risco técnico é a orientação EXIF: se a imagem mostrada e a imagem e
 | RapidOCR devolve caixas por linha, não por palavra | Seleção por palavra impossível sem trabalho extra | Começar com Tesseract; para RapidOCR, dividir a linha em palavras proporcionalmente à largura dos caracteres |
 | Texto inclinado ou rodado | Retângulos alinhados aos eixos tapam texto vizinho | Guardar o polígono de 4 pontos no `TextBox`; desenhar o polígono, não o retângulo |
 | Imagens muito grandes (> 40 MP) | Memória e tempo de upload para a GPU | Limitar o OCR a uma versão reduzida e escalar as caixas de volta; avaliar glycin, que faz decodificação em mosaicos |
-| Meta de 150 ms em Python | Meta falhada na fase de protótipo | Metas separadas por fase (ver Visão e metas) |
 | Licenças | Pacote Debian rejeitado ou com dependências não livres | Tesseract é Apache-2.0; modelos ONNX do RapidOCR são PaddleOCR (Apache-2.0), mas confirmar antes de os incluir no pacote |
 
 **Decisões em aberto**
@@ -311,11 +295,11 @@ O maior risco técnico é a orientação EXIF: se a imagem mostrada e a imagem e
 
 ## Ambiente de desenvolvimento no Debian
 
-Fases 1–3 (Python) — tudo vem dos repositórios do Debian, sem `pip`:
+Tudo vem dos repositórios do Debian:
 
 ```bash
 sudo apt update && sudo apt install -y \
-  python3-gi python3-gi-cairo gir1.2-gtk-4.0 gir1.2-adw-1 \
+  cargo rustc libgtk-4-dev libadwaita-1-dev \
   blueprint-compiler meson ninja-build \
   tesseract-ocr tesseract-ocr-por tesseract-ocr-eng \
   desktop-file-utils appstream gettext
@@ -324,21 +308,14 @@ sudo apt update && sudo apt install -y \
 Verificação rápida:
 
 ```bash
-python3 -c "import gi; gi.require_version('Gtk','4.0'); gi.require_version('Adw','1'); from gi.repository import Gtk, Adw; print(Gtk.get_minor_version(), Adw.get_minor_version())"
-tesseract --list-langs   # deve listar por e eng
+cargo --version                                          # Debian 13: 1.85
+pkg-config --modversion gtk4 libadwaita-1                # 4.18 e 1.7
+tesseract --list-langs                                   # deve listar por e eng
 ```
 
-Fase 4 (Rust) — acrescentar as bibliotecas de desenvolvimento e o Cargo:
+Se as versões recentes de `gtk4-rs` exigirem um Rust mais novo do que o do Debian, instalar via `rustup` em vez do `cargo` do apt.
 
-```bash
-sudo apt install -y libgtk-4-dev libadwaita-1-dev libtesseract-dev libleptonica-dev cargo
-```
-
-Se as versões recentes de `gtk4-rs` exigirem um Rust mais novo do que o do Debian, instalar via `rustup` em vez de `cargo` do apt.
-
-Fase 5 (empacotamento): `sudo apt install -y debhelper devscripts lintian`.
-
-O RapidOCR (opção B) não está no Debian; se for usado, instalar num ambiente virtual com acesso aos pacotes do sistema: `python3 -m venv --system-site-packages .venv && .venv/bin/pip install rapidocr onnxruntime`.
+Empacotamento: `sudo apt install -y debhelper devscripts lintian`. Para regenerar as fixtures de OCR (`tests/fixtures/generate.py`): `python3-cairo` e `gir1.2-gdkpixbuf-2.0`.
 
 ## Fluxo de trabalho Git
 
@@ -355,6 +332,6 @@ Nenhuma alteração de código é commitada diretamente na `main`: todo o trabal
 | 7 | `feat/fase-7-editor` |
 | 8 | `feat/fase-8-exportacao` |
 | 9 | `feat/fase-9-v0.2` |
-| Correções e documentação | `fix/<assunto>`, `docs/<assunto>` |
+| Correções, documentação e manutenção | `fix/<assunto>`, `docs/<assunto>`, `chore/<assunto>` |
 
 Uma fase só é integrada na `main` quando a sua lista de critérios no Roadmap está toda marcada. Mensagens de commit no formato Conventional Commits (`feat:`, `fix:`, `docs:`) para gerar o `debian/changelog` mais tarde.

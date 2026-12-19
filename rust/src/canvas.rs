@@ -1,4 +1,4 @@
-//! Porta de src/canvas.py: OpticCanvas desenha a textura com zoom e deslocamento.
+//! OpticCanvas: desenha a textura com zoom e deslocamento (regra 2).
 //!
 //! As coordenadas de imagem expostas são da imagem já orientada (EXIF); a
 //! textura fica como vem do ficheiro e a orientação é aplicada em `snapshot()`.

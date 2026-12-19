@@ -1,4 +1,4 @@
-//! Porta de src/folder.py: imagens de uma pasta por ordem de nome natural.
+//! Imagens de uma pasta por ordem de nome natural.
 
 use std::cmp::Ordering;
 use std::path::{Path, PathBuf};

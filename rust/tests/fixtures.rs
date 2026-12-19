@@ -1,4 +1,4 @@
-//! Os mesmos testes de tests/test_ocr_engine.py, contra as mesmas fixtures.
+//! Testes do motor de OCR contra as fixtures de tests/fixtures (ver o README de lá).
 
 use std::path::{Path, PathBuf};
 use std::time::Instant;
