@@ -125,3 +125,8 @@ está no caminho crítico: com uma imagem de 600×900 o primeiro frame demora o 
 até ao primeiro frame e ocupa ~123 MB de RSS nesta máquina (bibliotecas e driver Mesa partilhados;
 só ~32 MB anónimos). As metas de 150 ms e 120 MB estão abaixo desse mínimo: o Optic acrescenta
 ~35 ms e, na memória, a textura de 12 MP (~40 MB) mais a imagem seguinte pré-carregada (~36 MB).
+
+## Autor
+
+Criado por **Cristo Muaco (Samurai)** — [LinkedIn](https://www.linkedin.com/in/cristo-muaco).
+Distribuído sob a licença [GPL-3.0-or-later](LICENSE).

@@ -1,6 +1,6 @@
 Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
 Upstream-Name: optic
-Upstream-Contact: 0xff <workerhuman@protonmail.com>
+Upstream-Contact: Cristo Muaco <workerhuman@protonmail.com>
 Source: https://github.com/mr0xff/optic
 Comment: rust/vendor contém as crates de que o Optic depende, copiadas por
  "meson dist" (build-aux/dist-vendor.sh) para compilar sem acesso à rede.
@@ -8,11 +8,11 @@ Comment: rust/vendor contém as crates de que o Optic depende, copiadas por
  respetiva pasta.
 
 Files: *
-Copyright: 2026 0xff <workerhuman@protonmail.com>
+Copyright: 2026 Cristo Muaco <workerhuman@protonmail.com>
 License: GPL-3+
 
 Files: debian/*
-Copyright: 2026 0xff <workerhuman@protonmail.com>
+Copyright: 2026 Cristo Muaco <workerhuman@protonmail.com>
 License: GPL-3+
 
 Files:
