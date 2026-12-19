@@ -24,7 +24,7 @@ mod imp {
     use super::*;
 
     #[derive(Default, gtk::CompositeTemplate)]
-    #[template(resource = "/io/github/USER/Optic/ui/window.ui")]
+    #[template(resource = "/io/github/mr0xff/Optic/ui/window.ui")]
     pub struct OpticWindow {
         #[template_child]
         pub window_title: TemplateChild<adw::WindowTitle>,

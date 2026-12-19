@@ -6,12 +6,16 @@ cargo_options = [
   '--target-dir', meson.current_build_dir() / 'target',
 ]
 
-if get_option('buildtype') == 'release'
+# Só os tipos debug* compilam sem otimizações; 'plain' (o do debhelper) usa --release.
+if get_option('buildtype').startswith('debug')
+  rust_target = 'debug'
+else
   cargo_options += ['--release']
   rust_target = 'release'
-else
-  rust_target = 'debug'
 endif
+
+# `meson dist` inclui as crates (rust/vendor) para compilar sem rede.
+meson.add_dist_script(meson.project_source_root() / 'build-aux' / 'dist-vendor.sh')
 
 cargo_env = ['PKGDATADIR=' + pkgdatadir, 'APP_ID=' + application_id]
 

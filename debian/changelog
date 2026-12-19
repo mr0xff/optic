@@ -1,5 +1,6 @@
-optic (0.1.0-1) UNRELEASED; urgency=medium
+optic (0.1.0-1) unstable; urgency=medium
 
-  * Initial release.
+  * Initial release: GTK4/Libadwaita image viewer with OCR text selection
+    (Rust implementation).
 
- -- TODO <todo@example.org>  Fri, 11 Dec 2026 12:00:00 +0000
+ -- 0xff <workerhuman@protonmail.com>  Sat, 19 Dec 2026 10:09:05 +0100

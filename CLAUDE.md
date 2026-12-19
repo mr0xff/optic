@@ -104,7 +104,7 @@ Cada regra existe para que o código Python tenha um equivalente direto em gtk4-
 
 ## Estrutura do repositório
 
-A estrutura segue o padrão das apps GNOME e já reserva o lugar do código Rust, para que a Fase 4 não mexa em `data/`. ID da aplicação proposto: `io.github.<utilizador>.Optic` (decisão em aberto).
+A estrutura segue o padrão das apps GNOME e já reserva o lugar do código Rust, para que a Fase 4 não mexa em `data/`. ID da aplicação: `io.github.mr0xff.Optic`.
 
 ```
 optic/
@@ -115,9 +115,9 @@ optic/
 │   │   ├── window.blp
 │   │   └── shortcuts.blp
 │   ├── optic.gresource.xml
-│   ├── io.github.USER.Optic.desktop.in     # MimeType=image/jpeg;image/png;...
-│   ├── io.github.USER.Optic.metainfo.xml.in
-│   ├── io.github.USER.Optic.gschema.xml    # preferências (motor OCR, idioma)
+│   ├── io.github.mr0xff.Optic.desktop.in     # MimeType=image/jpeg;image/png;...
+│   ├── io.github.mr0xff.Optic.metainfo.xml.in
+│   ├── io.github.mr0xff.Optic.gschema.xml    # preferências (motor OCR, idioma)
 │   ├── icons/
 │   └── meson.build
 ├── src/                        # Fases 1–3 (Python)
@@ -190,10 +190,10 @@ O maior risco técnico é a orientação EXIF: se a imagem mostrada e a imagem e
 
 **Decisões em aberto**
 
-- [ ] ID da aplicação (`io.github.<utilizador>.Optic` ou domínio próprio)
+- [x] ID da aplicação: `io.github.mr0xff.Optic`
 - [ ] Motor OCR por omissão: Tesseract (recomendado) ou RapidOCR
 - [ ] Idiomas por omissão do Tesseract (`por+eng`?)
-- [ ] Licença do projeto (GPL-3.0-or-later é o habitual em apps GNOME)
+- [x] Licença do projeto: GPL-3.0-or-later
 - [ ] Suportar formatos extra (HEIC, AVIF, RAW) na v1 ou depois
 - [ ] Hardware de referência e metas Rust de arranque/memória: no i5-6500/HD 530 o mínimo de uma janela Adwaita vazia (~195 ms, ~123 MB RSS) já excede 150 ms / 120 MB
 

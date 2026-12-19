@@ -9,7 +9,7 @@ use optic::window::OpticWindow;
 
 const APP_ID: &str = match option_env!("APP_ID") {
     Some(id) => id,
-    None => "io.github.USER.Optic",
+    None => "io.github.mr0xff.Optic",
 };
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
