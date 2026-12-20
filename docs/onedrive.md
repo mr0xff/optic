@@ -131,7 +131,7 @@ Tudo em `~/.cache/optic/cloud/`, indexado em SQLite. Chave de cada item: conta +
 - Ao abrir uma pasta fixada (ou uma subpasta dela), as fotos dessa pasta são transferidas em segundo plano e passam a "Sempre neste dispositivo". Subpastas nunca abertas ficam só com metadados e miniaturas.
 - "Recente" quer dizer duas coisas, e ambas ficam em cache mesmo em subpastas nunca abertas:
   - **Abertas recentemente:** as fotos de "Recentes na nuvem" ficam fixadas enquanto estiverem nos recentes.
-  - **Novas:** fotos da árvore fixada criadas ou alteradas nos últimos 30 dias (janela em GSettings). São descobertas pela `/delta` da pasta fixada: o primeiro pedido percorre a árvore uma vez e guarda o `deltaLink`; os seguintes só devolvem o que mudou. Corre ao abrir uma pasta da árvore, ao premir "Atualizar", no arranque e de tantos em tantos minutos enquanto o Optic está aberto, com prioridade baixa e pausado em ligação limitada.
+  - **Novas:** fotos da árvore fixada criadas ou alteradas nos últimos 30 dias (janela em GSettings, 30 por omissão). São descobertas pela `/delta` da pasta fixada: o primeiro pedido percorre a árvore uma vez e guarda o `deltaLink`; os seguintes só devolvem o que mudou. Corre ao abrir uma pasta da árvore, ao premir "Atualizar", no arranque e de 5 em 5 minutos enquanto o Optic está aberto, com prioridade baixa e pausado em ligação limitada.
 - O progresso aparece no subtítulo da pasta ("A transferir 34 de 248"); em ligação limitada a transferência espera, salvo se o utilizador a iniciar à mão.
 - Desafixar devolve os ficheiros ao estado "Neste dispositivo", e a libertação normal decide quando saem.
 
@@ -149,7 +149,7 @@ Tudo em `~/.cache/optic/cloud/`, indexado em SQLite. Chave de cada item: conta +
 
 ### Do OneDrive para o Optic — mudanças feitas noutro lado
 
-Pela Graph, porque o GVfs não avisa (O1): a `/delta` de cada pasta fixada descobre fotos novas, alteradas e apagadas; ao abrir uma foto, um `GET` do item confirma o cTag. Pastas não fixadas são revalidadas pela listagem do GVfs ao abrir e ao premir "Atualizar" (com a cache de 60 s do `gvfsd`, suficiente para navegar).
+Pela Graph, porque o GVfs não avisa (O1): a `/delta` de cada pasta fixada, pedida de 5 em 5 minutos com o Optic aberto, descobre fotos novas, alteradas e apagadas; ao abrir uma foto, um `GET` do item confirma o cTag. Pastas não fixadas são revalidadas pela listagem do GVfs ao abrir e ao premir "Atualizar" (com a cache de 60 s do `gvfsd`, suficiente para navegar).
 
 ## Interface
 
@@ -336,7 +336,7 @@ Tamanhos relativos: P (≤ 1 dia), M (2–4 dias), G (≥ 1 semana).
 | 2.8 | Interface mínima da transferência: miniatura ampliada + barra de progresso + Cancelar; estado no subtítulo; `Adw.Banner` sem ligação | `data/ui/window.blp`, `rust/src/window.rs` | M |
 | 2.9 | Cache do OCR: para ficheiros remotos, `cache_key` junta conta + ID + cTag às `OcrOptions` (em vez de caminho + mtime) | `rust/src/ocr/service.rs` | P |
 | 2.10 | Fixar: marca recursiva no índice, transferência ao abrir a pasta, fotos abertas recentemente e fotos novas (janela em dias); revalidação da árvore fixada ao abrir, ao atualizar e no arranque | `rust/src/cloud/fetch.rs`, `rust/src/cloud/index.rs` | M |
-| 2.11 | Chaves GSettings (margem em percentagem e mínimo, janela das fotos novas, pré-carregar em ligação limitada) e grupo "Nuvem" na janela de Preferências | `data/io.github.mr0xff.Optic.gschema.xml`, `data/ui/preferences.blp`, `rust/src/preferences.rs` | P |
+| 2.11 | Chaves GSettings (margem em percentagem e mínimo, 5% e 1 GB; janela das fotos novas, 30 dias; pré-carregar em ligação limitada) e grupo "Nuvem" na janela de Preferências | `data/io.github.mr0xff.Optic.gschema.xml`, `data/ui/preferences.blp`, `rust/src/preferences.rs` | P |
 | 2.12 | Registar no `gtk::RecentManager` todas as imagens abertas | `rust/src/window.rs` | P |
 | 2.13 | Testes de integração com os servidores da 1.4 (listar e transferir pelo WebDAV; cTag, miniaturas e `/delta` pela Graph simulada; sem rede); localmente com o `compose.yaml`, na CI com `python3 graph_mock.py` e o pacote `rclone` do Debian, com o `gvfsd` em `dbus-run-session`; ignorados quando nenhum está disponível | `rust/tests/cloud.rs`, `.github/workflows/ci.yml` | M |
 | 2.14 | Harness: abrir um URI remoto e medir primeiro frame, imagem seguinte e frames durante a transferência; números em `docs/medicoes.md` | `rust/examples/harness.rs`, `docs/medicoes.md` | P |
@@ -413,9 +413,9 @@ O lado GVfs trabalha com qualquer `gio::File` e o lado Graph aceita outro endere
 - [x] Mudanças remotas: pela `/delta` da Graph nas pastas fixadas e por um `GET` do item ao abrir uma foto (a revalidação só pelo GVfs, escolhida antes do O1, não funciona: cache de 60 s, monitor só local, ~0,5 s por pasta)
 - [x] Limite da cache: o espaço em disco, com uma margem de espaço livre (por omissão 5%, no mínimo 1 GB)
 - [x] Fixar uma pasta inclui as subpastas, mas só transfere o que se abre e o que é recente (fotos abertas recentemente e fotos novas)
-- [ ] Janela das fotos novas (30 dias?); o custo de as descobrir fica resolvido pela `/delta` (o GVfs levava ~0,5 s por pasta)
-- [ ] Intervalo da `/delta` com o Optic aberto (5 minutos?)
+- [x] Janela das fotos novas: 30 dias por omissão, ajustável em GSettings; o custo de as descobrir fica resolvido pela `/delta` (o GVfs levava ~0,5 s por pasta)
+- [x] Intervalo da `/delta` com o Optic aberto: 5 minutos (além de ao abrir uma pasta, no arranque e em "Atualizar"), com prioridade baixa e pausado em ligação limitada
 - [x] Primeira versão só com o OneDrive; Google Drive, Nextcloud e outras contas ficam para depois
-- [ ] Valor da margem de espaço livre (5% / 1 GB) confirmado com as medições do O2
+- [x] Margem de espaço livre: 5% do disco, no mínimo 1 GB, ajustável em GSettings; revista só se as medições do O2 mostrarem um problema
 - [x] **Acesso ao OneDrive depois do O1: modelo híbrido.** GVfs para ler, listar e renomear; Microsoft Graph com o token do GOA para envios condicionais (`If-Match` com o cTag), `/delta`, cTag fresco e miniaturas grandes (ver [modelo híbrido](#modelo-híbrido)). A alternativa "tudo pela Graph" foi posta de lado para manter o GVfs, que o GNOME já dá, no caminho de leitura
 - [x] Cliente HTTP: `soup3` 0.8 com a `libsoup-3.0` do Debian (a 0.9 exige Rust 1.92)
