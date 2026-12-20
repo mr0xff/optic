@@ -42,6 +42,35 @@ Ativar ou desativar o modo texto.
 .TP
 .BR Ctrl+A " / " Ctrl+C " / " Ctrl+Shift+C
 Selecionar tudo, copiar a seleção, copiar todo o texto.
+.TP
+.B Ctrl+,
+Abrir as preferências do reconhecimento de texto.
+.SH CONFIGURAÇÃO
+As preferências ficam no GSettings, no esquema
+.BR io.github.mr0xff.Optic ,
+e aplicam-se logo à imagem aberta:
+.TP
+.B ocr-languages
+Idiomas do Tesseract separados por
+.BR + ,
+por exemplo
+.BR por+eng .
+.TP
+.B ocr-layout
+Tipo de texto:
+.B auto
+(colunas e parágrafos),
+.B block
+(um só bloco) ou
+.B sparse
+(texto disperso: capturas de ecrã, placas).
+.TP
+.B ocr-accuracy
+Precisão:
+.BR fast ", " balanced " ou " thorough .
+.TP
+.B ocr-min-confidence
+Confiança mínima de cada palavra, de 0,2 a 0,8 (0,4 por omissão).
 .SH AMBIENTE
 .TP
 .B OPTIC_DEBUG_TIMING

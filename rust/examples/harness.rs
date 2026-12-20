@@ -13,8 +13,12 @@
 //!        export:clip|copy|replace (v2 Fase 8, sem diálogo), exported (espera), clipimg, ls:pasta,
 //!        rename (abre o campo do nome), name:<texto>, enter, blur, clickout (clique fora do campo),
 //!        rotate-cw / rotate-ccw (Ctrl+R / Ctrl+Shift+R), rotated (espera pela gravação),
-//!        ou o nome de uma ação da janela (next, zoom-in, text-mode, copy, ...).
-//! Requer OPTIC_PKGDATADIR com optic.gresource.
+//!        set:<chave>=<valor> (GSettings, ex.: set:ocr-layout=sparse), text (texto
+//!        de todas as caixas), ou o nome de uma ação da janela (next, zoom-in,
+//!        text-mode, copy, preferences, ...).
+//! Requer OPTIC_PKGDATADIR com optic.gresource. Com OPTIC_SCHEMA_DIR (pasta com o
+//! gschemas.compiled) a janela recebe um GSettings em memória (as Preferências
+//! funcionam sem tocar no dconf do utilizador).
 
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
@@ -99,8 +103,14 @@ fn main() -> glib::ExitCode {
         .flags(gio::ApplicationFlags::NON_UNIQUE)
         .build();
     let t0 = glib::monotonic_time();
+    let settings = std::env::var_os("OPTIC_SCHEMA_DIR").map(|dir| {
+        let source = gio::SettingsSchemaSource::from_directory(dir, None, false).unwrap();
+        let schema = source.lookup("io.github.mr0xff.Optic", false).unwrap();
+        gio::Settings::new_full(&schema, Some(&gio::memory_settings_backend_new()), None)
+    });
     app.connect_activate(move |app| {
-        let win = OpticWindow::new(app, t0, "tesseract", "por+eng");
+        let win = OpticWindow::new(app, t0, settings.clone());
+        let settings = settings.clone();
         win.open_file(&gio::File::for_path(&image));
         win.present();
         let actions = actions.clone();
@@ -169,6 +179,16 @@ fn main() -> glib::ExitCode {
                         );
                     }
                     "wait" => {}
+                    "set" => {
+                        let settings = settings.as_ref().expect("set: precisa de OPTIC_SCHEMA_DIR");
+                        let (key, value) = parts[1].split_once('=').unwrap();
+                        match value.parse::<f64>() {
+                            Ok(v) => settings.set_double(key, v).unwrap(),
+                            Err(_) => settings.set_string(key, value).unwrap(),
+                        }
+                        println!("set {key}={value}");
+                    }
+                    "text" => println!("text {:?}", overlay.all_text()),
                     "edit" => {
                         use optic::edit::{Aspect, EditState, Rect};
                         let op = parts[1];

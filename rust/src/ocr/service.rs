@@ -2,10 +2,12 @@
 //!
 //! - Só há um pedido pendente: um pedido novo substitui o anterior e
 //!   interrompe o reconhecimento em curso, se for de outra imagem.
-//! - Cache por (caminho, mtime, tamanho, motor, idiomas), em memória e em
+//! - Cache por (caminho, mtime, tamanho, opções do OCR), em memória e em
 //!   `$XDG_CACHE_HOME/optic/ocr/` (JSON com `format`; mudar o formato invalida
 //!   as entradas antigas).
 //! - Os resultados chegam à thread principal por um `async_channel`.
+//! - Largar o `OcrService` interrompe o OCR em curso e termina a thread (as
+//!   opções mudaram: a janela cria um serviço novo).
 
 use std::collections::VecDeque;
 use std::os::unix::fs::MetadataExt;
@@ -16,20 +18,21 @@ use std::time::Instant;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
-use super::{create_engine, OcrEngine, OcrError, OcrResult, TextBox};
+use super::{create_engine, OcrEngine, OcrError, OcrOptions, OcrResult, TextBox};
 
 pub const CACHE_FORMAT: u64 = 1;
 const MEMORY_CACHE_SIZE: usize = 32;
 
-/// sha256 de "formato\0caminho\0mtime_ns\0tamanho\0motor\0idiomas".
-pub fn cache_key(path: &Path, engine: &str, languages: &str) -> Option<String> {
+/// sha256 de "formato\0caminho\0mtime_ns\0tamanho\0opções" (ver `OcrOptions::cache_id`).
+pub fn cache_key(path: &Path, options: &OcrOptions) -> Option<String> {
     let meta = std::fs::metadata(path).ok()?;
     let abs = abspath(path)?;
     let mtime_ns = meta.mtime() as i128 * 1_000_000_000 + meta.mtime_nsec() as i128;
     let raw = format!(
-        "{CACHE_FORMAT}\0{}\0{mtime_ns}\0{}\0{engine}\0{languages}",
+        "{CACHE_FORMAT}\0{}\0{mtime_ns}\0{}\0{}",
         abs.to_string_lossy(),
-        meta.size()
+        meta.size(),
+        options.cache_id()
     );
     Some(format!("{:x}", Sha256::digest(raw.as_bytes())))
 }
@@ -114,6 +117,8 @@ struct State {
     pending: Option<Request>,
     running: Option<Request>,
     memory: VecDeque<(String, Arc<Vec<TextBox>>)>,
+    /// O serviço foi largado: a thread termina.
+    closed: bool,
 }
 
 struct Shared {
@@ -121,8 +126,7 @@ struct Shared {
     cond: Condvar,
     engine: Mutex<Option<Arc<dyn OcrEngine>>>,
     engine_error: Mutex<Option<String>>,
-    engine_name: String,
-    languages: String,
+    options: OcrOptions,
     cache_dir: PathBuf,
     sender: async_channel::Sender<OcrResult>,
 }
@@ -133,15 +137,14 @@ pub struct OcrService {
 
 impl OcrService {
     /// Cria o serviço e a sua thread; os resultados chegam pelo `Receiver`.
-    pub fn new(engine: &str, languages: &str, cache_dir: Option<PathBuf>) -> (Self, async_channel::Receiver<OcrResult>) {
+    pub fn new(options: OcrOptions, cache_dir: Option<PathBuf>) -> (Self, async_channel::Receiver<OcrResult>) {
         let (sender, receiver) = async_channel::unbounded();
         let shared = Arc::new(Shared {
             state: Mutex::new(State::default()),
             cond: Condvar::new(),
             engine: Mutex::new(None),
             engine_error: Mutex::new(None),
-            engine_name: engine.to_string(),
-            languages: languages.to_string(),
+            options,
             cache_dir: cache_dir.unwrap_or_else(default_cache_dir),
             sender,
         });
@@ -154,7 +157,7 @@ impl OcrService {
     }
 
     pub fn request(&self, image_id: u64, path: &Path) {
-        let key = cache_key(path, &self.shared.engine_name, &self.shared.languages);
+        let key = cache_key(path, &self.shared.options);
         let mut state = self.shared.state.lock().unwrap();
         if let Some(k) = &key {
             if let Some(pos) = state.memory.iter().position(|(mk, _)| mk == k) {
@@ -177,10 +180,13 @@ impl OcrService {
         self.shared.cond.notify_one();
     }
 
-    /// Esquece o pedido pendente e interrompe o que está a correr.
-    /// Chave da cache para `path` com o motor e os idiomas deste serviço.
+    pub fn options(&self) -> &OcrOptions {
+        &self.shared.options
+    }
+
+    /// Chave da cache para `path` com as opções deste serviço.
     pub fn key_for(&self, path: &Path) -> Option<String> {
-        cache_key(path, &self.shared.engine_name, &self.shared.languages)
+        cache_key(path, &self.shared.options)
     }
 
     /// `path` é o ficheiro que tinha a chave `old_key`, com outro nome e o mesmo
@@ -196,6 +202,7 @@ impl OcrService {
         remember(&self.shared, &new_key, boxes);
     }
 
+    /// Esquece o pedido pendente e interrompe o que está a correr.
     pub fn cancel(&self) {
         let mut state = self.shared.state.lock().unwrap();
         state.pending = None;
@@ -207,12 +214,23 @@ impl OcrService {
     }
 }
 
+impl Drop for OcrService {
+    fn drop(&mut self) {
+        self.cancel();
+        self.shared.state.lock().unwrap().closed = true;
+        self.shared.cond.notify_one();
+    }
+}
+
 fn run(shared: Arc<Shared>) {
     loop {
         let request = {
             let mut state = shared.state.lock().unwrap();
-            while state.pending.is_none() {
+            while state.pending.is_none() && !state.closed {
                 state = shared.cond.wait(state).unwrap();
+            }
+            if state.closed {
+                return;
             }
             let request = state.pending.take().unwrap();
             state.running = Some(request.clone());
@@ -263,7 +281,7 @@ fn get_engine(shared: &Shared) -> Result<Arc<dyn OcrEngine>, String> {
     }
     let mut slot = shared.engine.lock().unwrap();
     if slot.is_none() {
-        match create_engine(&shared.engine_name, &shared.languages) {
+        match create_engine(&shared.options) {
             Ok(engine) => *slot = Some(Arc::from(engine)),
             Err(e) => {
                 *shared.engine_error.lock().unwrap() = Some(e.to_string());
@@ -331,10 +349,13 @@ mod tests {
     #[test]
     fn cache_key_depends_on_file_and_settings() {
         let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures/pagina-a4.png");
-        let key = cache_key(&path, "tesseract", "por+eng").unwrap();
+        let options = OcrOptions::default();
+        let key = cache_key(&path, &options).unwrap();
         assert_eq!(key.len(), 64);
-        assert_ne!(key, cache_key(&path, "tesseract", "eng").unwrap());
-        assert!(cache_key(Path::new("/nao/existe.png"), "tesseract", "eng").is_none());
+        assert_ne!(key, cache_key(&path, &OcrOptions::with_languages("eng")).unwrap());
+        let sparse = OcrOptions { layout: super::super::options::Layout::Sparse, ..options.clone() };
+        assert_ne!(key, cache_key(&path, &sparse).unwrap());
+        assert!(cache_key(Path::new("/nao/existe.png"), &options).is_none());
         assert_eq!(abspath(Path::new("/a/b/../c/./d")).unwrap(), PathBuf::from("/a/c/d"));
     }
 }

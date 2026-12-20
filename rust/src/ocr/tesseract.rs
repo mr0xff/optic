@@ -8,7 +8,8 @@ use std::sync::{Mutex, OnceLock};
 
 use super::image::{prepare, PreparedImage};
 use super::regions::{merge, stack, uncovered_text, unstack, Gray, Region};
-use super::{OcrEngine, OcrError, TextBox, MIN_CONFIDENCE};
+use super::options::{Accuracy, Layout};
+use super::{OcrEngine, OcrError, OcrOptions, TextBox};
 
 const WORD_LEVEL: u32 = 5;
 
@@ -56,8 +57,9 @@ pub fn usable_languages(requested: &str, available: &[String]) -> Result<String,
 }
 
 /// Converte a saída TSV do Tesseract em TextBox, em ordem de leitura.
-/// `scale` é a escala da imagem dada ao OCR em relação à imagem orientada.
-pub fn parse_tsv(tsv: &str, scale: f32) -> Result<Vec<TextBox>, OcrError> {
+/// `scale` é a escala da imagem dada ao OCR em relação à imagem orientada;
+/// palavras com confiança abaixo de `min_confidence` são descartadas.
+pub fn parse_tsv(tsv: &str, scale: f32, min_confidence: f32) -> Result<Vec<TextBox>, OcrError> {
     let mut lines = tsv.lines();
     let Some(header) = lines.next() else { return Ok(Vec::new()) };
     let header: Vec<&str> = header.split('\t').collect();
@@ -82,7 +84,7 @@ pub fn parse_tsv(tsv: &str, scale: f32) -> Result<Vec<TextBox>, OcrError> {
         }
         let text = cells[text_c].trim();
         let confidence = cells[conf].parse::<f32>().unwrap_or(-1.0) / 100.0;
-        if text.is_empty() || confidence < MIN_CONFIDENCE {
+        if text.is_empty() || confidence < min_confidence {
             continue;
         }
         let num = |c: usize| cells[c].parse::<u32>().unwrap_or(0);
@@ -153,14 +155,41 @@ pub fn score(boxes: &[TextBox]) -> f32 {
     boxes.iter().map(|b| b.confidence * b.text.chars().count() as f32).sum()
 }
 
+/// Com `--psm 11` cada linha vem num bloco próprio, e a cópia separaria todas
+/// as linhas com uma linha em branco. Junta tudo num bloco, com as linhas
+/// renumeradas pela ordem da lista; os parágrafos continuam a ser separados
+/// pelos intervalos verticais grandes (ver `selection`).
+pub fn single_block(mut boxes: Vec<TextBox>) -> Vec<TextBox> {
+    let mut last: Option<(u32, u32)> = None;
+    let mut line = 0;
+    for b in &mut boxes {
+        let key = (b.block, b.line);
+        if last.is_some_and(|k| k != key) {
+            line += 1;
+        }
+        last = Some(key);
+        b.block = 1;
+        b.line = line;
+    }
+    boxes
+}
+
 pub struct TesseractEngine {
     pub languages: String,
     pub threads: usize,
+    pub layout: Layout,
+    pub accuracy: Accuracy,
+    pub min_confidence: f32,
     running: Mutex<Running>,
 }
 
 impl TesseractEngine {
+    /// Motor com as opções por omissão e estes idiomas.
     pub fn new(languages: &str) -> Result<Self, OcrError> {
+        Self::with_options(&OcrOptions::with_languages(languages))
+    }
+
+    pub fn with_options(options: &OcrOptions) -> Result<Self, OcrError> {
         if which("tesseract").is_none() {
             return Err(OcrError::Failed(
                 "o programa tesseract não está instalado (apt install tesseract-ocr)".into(),
@@ -168,28 +197,44 @@ impl TesseractEngine {
         }
         let cpus = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2);
         Ok(Self {
-            languages: usable_languages(languages, installed_languages())?,
+            languages: usable_languages(&options.languages, installed_languages())?,
             threads: cpus.saturating_sub(1).clamp(1, 4),
+            layout: options.layout,
+            accuracy: options.accuracy,
+            min_confidence: options.min_confidence,
             running: Mutex::new(Running::default()),
         })
     }
 
     /// Primeiro a passagem `Gray`; se o resultado for fraco, também a `Adaptive`,
-    /// e fica a que tem mais pontos. Nenhuma das duas serve para todas as fotos: o
+    /// e fica a que tem mais pontos (com `Accuracy::Fast` só a `Gray`; com
+    /// `Accuracy::Thorough` as duas sempre). Nenhuma das duas serve para todas as fotos: o
     /// limiar global perde cartões claros sobre fundos ainda mais claros (zero
     /// palavras), o adaptativo perde texto desfocado. Texto limpo (uma página, um
     /// documento digitalizado) fica com uma só passagem.
     ///
-    /// No fim, `second_look` lê o texto que ficou sem caixas (colunas isoladas).
+    /// No fim, `second_look` lê o texto que ficou sem caixas (colunas isoladas),
+    /// exceto com `Accuracy::Fast`.
     pub fn recognize_prepared(&self, image: &PreparedImage) -> Result<Vec<TextBox>, OcrError> {
         self.running.lock().unwrap().cancelled = false;
-        let boxes = self.best_pass(image)?;
-        self.second_look(image, boxes)
+        let mut boxes = self.best_pass(image)?;
+        if self.accuracy != Accuracy::Fast {
+            boxes = self.second_look(image, boxes)?;
+        }
+        if self.layout == Layout::Sparse {
+            boxes = single_block(boxes);
+        }
+        Ok(boxes)
     }
 
     fn best_pass(&self, image: &PreparedImage) -> Result<Vec<TextBox>, OcrError> {
         let gray = self.run_pass(image, Pass::Gray);
-        if matches!(&gray, Ok(boxes) if good_enough(boxes)) || matches!(gray, Err(OcrError::Cancelled)) {
+        let enough = match self.accuracy {
+            Accuracy::Fast => true,
+            Accuracy::Balanced => matches!(&gray, Ok(boxes) if good_enough(boxes)),
+            Accuracy::Thorough => false,
+        };
+        if enough || matches!(gray, Err(OcrError::Cancelled)) {
             return gray;
         }
         let adaptive = self.run_pass(image, Pass::Adaptive);
@@ -218,8 +263,9 @@ impl TesseractEngine {
             Err(OcrError::Cancelled) => return Err(OcrError::Cancelled),
             Err(_) => return Ok(boxes),
         };
-        let Ok(found) = parse_tsv(&tsv, 1.0) else { return Ok(boxes) };
-        let found = found.into_iter().filter(|b| b.confidence >= EXTRA_MIN_CONFIDENCE && meaningful(&b.text)).collect();
+        let min = EXTRA_MIN_CONFIDENCE.max(self.min_confidence);
+        let Ok(found) = parse_tsv(&tsv, 1.0, min) else { return Ok(boxes) };
+        let found = found.into_iter().filter(|b| meaningful(&b.text)).collect();
         // Pixels do OCR → imagem orientada.
         let extra = unstack(found, &tiles)
             .into_iter()
@@ -233,11 +279,12 @@ impl TesseractEngine {
     }
 
     fn run_pass(&self, image: &PreparedImage, pass: Pass) -> Result<Vec<TextBox>, OcrError> {
+        let psm = self.layout.psm();
         let (data, args): (&[u8], &[&str]) = match pass {
-            Pass::Gray => (&image.gray, &["--psm", "3"]),
-            Pass::Adaptive => (&image.color, &["--psm", "3", "-c", "thresholding_method=2"]),
+            Pass::Gray => (&image.gray, &["--psm", psm]),
+            Pass::Adaptive => (&image.color, &["--psm", psm, "-c", "thresholding_method=2"]),
         };
-        parse_tsv(&self.run_tesseract(data, args)?, image.scale)
+        parse_tsv(&self.run_tesseract(data, args)?, image.scale, self.min_confidence)
     }
 
     /// Corre o tesseract com a imagem `data` (PGM/PPM) no stdin; devolve a TSV.
@@ -339,6 +386,31 @@ mod tests {
     }
 
     use super::*;
+    use crate::ocr::MIN_CONFIDENCE;
+
+    #[test]
+    fn sparse_blocks_become_lines_of_one_block() {
+        let word = |block, line, word| TextBox {
+            text: "x".into(), x: 0.0, y: 0.0, w: 1.0, h: 1.0, quad: [(0.0, 0.0); 4],
+            block, line, word, confidence: 0.9,
+        };
+        let boxes = vec![word(1, 0, 1), word(1, 0, 2), word(2, 0, 1), word(3, 0, 1), word(3, 1, 1)];
+        let order: Vec<(u32, u32, u32)> = single_block(boxes).iter().map(|b| (b.block, b.line, b.word)).collect();
+        assert_eq!(order, [(1, 0, 1), (1, 0, 2), (1, 1, 1), (1, 2, 1), (1, 3, 1)]);
+    }
+
+    #[test]
+    fn min_confidence_is_configurable() {
+        let tsv = [
+            HEADER.to_string(),
+            row((5, 1, 1, 1, 1, 10, 20, 30, 10, 55.0, "talvez")),
+            row((5, 1, 1, 1, 2, 50, 20, 40, 10, 92.0, "certo")),
+        ]
+        .join("\n");
+        let texts = |min| parse_tsv(&tsv, 1.0, min).unwrap().into_iter().map(|b| b.text).collect::<Vec<_>>();
+        assert_eq!(texts(0.4), ["talvez", "certo"]);
+        assert_eq!(texts(0.6), ["certo"]);
+    }
 
     const HEADER: &str = "level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext";
 
@@ -359,7 +431,7 @@ mod tests {
             row((5, 2, 1, 1, 1, 10, 80, 30, 10, 90.0, "bloco")),
         ]
         .join("\n");
-        let boxes = parse_tsv(&tsv, 1.0).unwrap();
+        let boxes = parse_tsv(&tsv, 1.0, MIN_CONFIDENCE).unwrap();
         let texts: Vec<&str> = boxes.iter().map(|b| b.text.as_str()).collect();
         assert_eq!(texts, ["Olá", "mundo", "segundo", "bloco"]);
         let order: Vec<(u32, u32, u32)> = boxes.iter().map(|b| (b.block, b.line, b.word)).collect();
@@ -371,14 +443,14 @@ mod tests {
     #[test]
     fn scale_maps_back_to_oriented_image() {
         let tsv = format!("{HEADER}\n{}", row((5, 1, 1, 1, 1, 10, 20, 30, 40, 90.0, "x")));
-        let b = &parse_tsv(&tsv, 0.5).unwrap()[0];
+        let b = &parse_tsv(&tsv, 0.5, MIN_CONFIDENCE).unwrap()[0];
         assert_eq!((b.x, b.y, b.w, b.h), (20.0, 40.0, 60.0, 80.0));
     }
 
     #[test]
     fn empty_output() {
-        assert!(parse_tsv("", 1.0).unwrap().is_empty());
-        assert!(parse_tsv(HEADER, 1.0).unwrap().is_empty());
+        assert!(parse_tsv("", 1.0, MIN_CONFIDENCE).unwrap().is_empty());
+        assert!(parse_tsv(HEADER, 1.0, MIN_CONFIDENCE).unwrap().is_empty());
     }
 
     #[test]

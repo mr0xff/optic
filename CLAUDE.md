@@ -83,7 +83,8 @@ Regras do contrato:
 
 - A ordem da lista é a ordem de leitura; a seleção e a cópia dependem dela.
 - Com Tesseract, `block`, `line` e `word` vêm diretamente da saída TSV (`block_num`, `line_num`, `word_num`).
-- Palavras com `confidence` abaixo de 0,4 são descartadas pelo motor, não pela interface.
+- Palavras com `confidence` abaixo da confiança mínima (0,4 por omissão, ajustável nas Preferências) são descartadas pelo motor, não pela interface.
+- As opções escolhidas pelo utilizador (`OcrOptions`, em `ocr/options.rs`: idiomas, tipo de texto/`--psm`, precisão, confiança mínima) entram na chave da cache; mudá-las recria o serviço de OCR e relê a imagem aberta.
 - O pedido leva `(image_id, caminho)`; a resposta repete o `image_id` para a janela ignorar resultados obsoletos.
 
 ## Regras de ouro
@@ -108,17 +109,18 @@ optic/
 ├── data/
 │   ├── ui/
 │   │   ├── window.blp
+│   │   ├── preferences.blp
 │   │   └── shortcuts.blp
 │   ├── optic.gresource.xml
 │   ├── io.github.mr0xff.Optic.desktop.in     # MimeType=image/jpeg;image/png;...
 │   ├── io.github.mr0xff.Optic.metainfo.xml.in
-│   ├── io.github.mr0xff.Optic.gschema.xml    # preferências (motor OCR, idioma)
+│   ├── io.github.mr0xff.Optic.gschema.xml    # preferências do OCR (motor, idiomas, tipo de texto, precisão, confiança)
 │   ├── optic.1                               # página de manual
 │   ├── icons/
 │   └── meson.build
 ├── rust/
 │   ├── Cargo.toml
-│   ├── src/                    # main.rs, window.rs, canvas.rs, ocr_overlay.rs, selection.rs, ocr/; v2: edit.rs, crop_overlay.rs, export.rs
+│   ├── src/                    # main.rs, window.rs, canvas.rs, ocr_overlay.rs, selection.rs, preferences.rs, ocr/; v2: edit.rs, crop_overlay.rs, export.rs
 │   ├── tests/fixtures.rs       # motor OCR contra tests/fixtures
 │   ├── examples/harness.rs     # arranca a janela e executa ações (capturas, seleção, edição)
 │   └── meson.build             # custom_target que chama o cargo

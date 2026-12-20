@@ -15,6 +15,7 @@
       <li>Zoom com a roda, o teclado ou a pinça do touchpad, e navegação pelas imagens da pasta</li>
       <li>Orientação EXIF das fotos de telemóvel aplicada automaticamente</li>
       <li>Reconhecimento de texto local com o Tesseract, sem enviar imagens para lado nenhum</li>
+      <li>Reconhecimento ajustável nas preferências: idiomas, tipo de texto, precisão e confiança mínima</li>
       <li>Seleção de texto por arrasto, duplo e triplo clique, com cópia que mantém linhas e parágrafos</li>
     </ul>
   </description>

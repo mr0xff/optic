@@ -15,5 +15,31 @@
       <summary>Idiomas do Tesseract</summary>
       <description>Códigos de idioma do Tesseract separados por “+”.</description>
     </key>
+    <key name="ocr-layout" type="s">
+      <choices>
+        <choice value="auto" />
+        <choice value="block" />
+        <choice value="sparse" />
+      </choices>
+      <default>'auto'</default>
+      <summary>Tipo de texto</summary>
+      <description>Como o motor divide a imagem: “auto” deteta colunas e blocos (--psm 3), “block” lê um único bloco de texto (--psm 6), “sparse” procura texto disperso, como em capturas de ecrã e placas (--psm 11).</description>
+    </key>
+    <key name="ocr-accuracy" type="s">
+      <choices>
+        <choice value="fast" />
+        <choice value="balanced" />
+        <choice value="thorough" />
+      </choices>
+      <default>'balanced'</default>
+      <summary>Precisão do OCR</summary>
+      <description>“fast” faz uma só passagem; “balanced” faz uma segunda só quando a primeira é fraca; “thorough” faz sempre as duas e relê as linhas sem caixas.</description>
+    </key>
+    <key name="ocr-min-confidence" type="d">
+      <range min="0.2" max="0.8" />
+      <default>0.4</default>
+      <summary>Confiança mínima</summary>
+      <description>Palavras com confiança abaixo deste valor (0,2–0,8) são descartadas.</description>
+    </key>
   </schema>
 </schemalist>

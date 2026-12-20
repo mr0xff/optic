@@ -50,13 +50,25 @@ imagens, escolha-o em *Definições → Aplicações predefinidas* ou corra:
 xdg-mime default io.github.mr0xff.Optic.desktop image/jpeg image/png image/webp image/gif image/tiff image/bmp
 ```
 
-**Outros idiomas no modo texto.** O texto é reconhecido em português e inglês. Para acrescentar,
-por exemplo, espanhol, instale o idioma do Tesseract e junte-o à lista (abra o Optic de novo depois):
+**Ajustar o reconhecimento de texto.** Em Preferências (`Ctrl+,` ou menu principal → Preferências)
+escolhe-se:
+
+- **Idiomas:** um interruptor por cada idioma do Tesseract instalado. Por omissão, português e inglês.
+- **Tipo de texto:** "Automático" para páginas e documentos, "Bloco único" para um parágrafo
+  recortado, "Texto disperso" para capturas de ecrã, placas e interfaces.
+- **Precisão:** "Rápida" faz uma só leitura, "Equilibrada" lê outra vez quando a primeira é fraca,
+  "Minuciosa" tenta sempre tudo.
+- **Confiança mínima:** entre 20 % e 80 % (40 % por omissão). As palavras com menos confiança são
+  ignoradas.
+
+As alterações aplicam-se logo à imagem aberta. Para ler outros idiomas, instale-os e abra o Optic de
+novo; por exemplo, espanhol:
 
 ```bash
 sudo apt install tesseract-ocr-spa
-gsettings set io.github.mr0xff.Optic ocr-languages 'por+eng+spa'
 ```
+
+As mesmas opções existem no GSettings (`gsettings list-recursively io.github.mr0xff.Optic`).
 
 Para desinstalar: `sudo apt remove optic`.
 
@@ -92,6 +104,7 @@ Também se pode gerar o `.deb` localmente com `build-aux/make-deb.sh` (ver [Dese
 | Modo texto (reconhecer e mostrar o texto) | `Ctrl+T` | Botão na barra superior |
 | Selecionar texto (modo texto) | `Ctrl+A` tudo; `Esc` limpa | Arrastar sobre as palavras; duplo clique = palavra, triplo = linha; `Shift`+clique estende |
 | Copiar texto | `Ctrl+C` seleção; `Ctrl+Shift+C` tudo | Botão direito (ou toque longo): Copiar, Copiar tudo, Selecionar tudo |
+| Preferências (idiomas e reconhecimento de texto) | `Ctrl+,` | Menu principal → Preferências |
 
 Os resultados do OCR ficam em cache em `~/.cache/optic/ocr/`; uma imagem já lida mostra o texto de imediato.
 

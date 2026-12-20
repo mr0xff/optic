@@ -1,6 +1,7 @@
 //! Contrato TextBox e trait OcrEngine.
 
 pub mod image;
+pub mod options;
 pub mod regions;
 pub mod service;
 pub mod tesseract;
@@ -8,8 +9,11 @@ pub mod tesseract;
 use std::fmt;
 use std::path::Path;
 
-/// Palavras abaixo deste limiar são descartadas pelo motor, não pela interface.
+/// Limiar de confiança por omissão (ajustável em `OcrOptions::min_confidence`).
+/// As palavras abaixo do limiar são descartadas pelo motor, não pela interface.
 pub const MIN_CONFIDENCE: f32 = 0.4;
+
+pub use options::OcrOptions;
 
 /// Uma palavra, em coordenadas de pixel da imagem já orientada (EXIF aplicado).
 #[derive(Debug, Clone, PartialEq)]
@@ -68,9 +72,9 @@ pub trait OcrEngine: Send + Sync {
     fn cancel(&self) {}
 }
 
-pub fn create_engine(name: &str, languages: &str) -> Result<Box<dyn OcrEngine>, OcrError> {
-    match name {
-        "tesseract" => Ok(Box::new(tesseract::TesseractEngine::new(languages)?)),
+pub fn create_engine(options: &OcrOptions) -> Result<Box<dyn OcrEngine>, OcrError> {
+    match options.engine.as_str() {
+        "tesseract" => Ok(Box::new(tesseract::TesseractEngine::with_options(options)?)),
         "rapidocr" => Err(OcrError::Failed("motor RapidOCR ainda não implementado".into())),
         other => Err(OcrError::Failed(format!("motor de OCR desconhecido: {other}"))),
     }
