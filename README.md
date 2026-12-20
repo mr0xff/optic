@@ -94,9 +94,9 @@ Também se pode gerar o `.deb` localmente com `build-aux/make-deb.sh` (ver [Dese
 | --- | --- | --- |
 | Imagem anterior / seguinte | `←` / `→` (também `Page Up` / `Page Down`) | Deslizar com dois dedos; botões laterais do rato |
 | Primeira / última imagem | `Home` / `End` | — |
-| Aproximar / afastar | `+` / `-` | `Ctrl` + roda; pinça |
+| Aproximar / afastar | `+` / `-` | Roda do rato (à volta do cursor); pinça ou `Ctrl` + deslizar no touchpad |
 | Ajustar à janela / tamanho real | `0` / `1` | Duplo clique alterna entre os dois |
-| Mover a imagem ampliada | — | Arrastar; roda (com `Shift` na horizontal) |
+| Mover a imagem ampliada | — | Arrastar; deslizar com dois dedos no touchpad; `Shift` + roda na horizontal |
 | Abrir | `Ctrl+O` | Arrastar um ficheiro para a janela |
 | Mudar o nome (a extensão fica igual) | `F2`; `Enter` confirma, `Esc` cancela | Clicar no nome do ficheiro na barra superior |
 | Rodar 90° e guardar (direita / esquerda) | `Ctrl+R` / `Ctrl+Shift+R` | — |
