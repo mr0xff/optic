@@ -43,3 +43,46 @@ está no caminho crítico: com uma imagem de 600×900 o primeiro frame demora o 
 até ao primeiro frame e ocupa ~123 MB de RSS nesta máquina (bibliotecas e driver Mesa partilhados;
 só ~32 MB anónimos). As metas de 150 ms e 120 MB estão abaixo desse mínimo: o Optic acrescenta
 ~35 ms e, na memória, a textura de 12 MP (~40 MB) mais a imagem seguinte pré-carregada (~36 MB).
+
+## OneDrive pelo GVfs (spike O1 do [plano do OneDrive](onedrive.md))
+
+Medido com `rust/examples/cloud_probe.rs` no i5-6500 (Debian 13, `gvfs-backends` 1.57.2), numa
+ligação doméstica, contra uma conta OneDrive pessoal ligada nas Contas online do GNOME. As escritas
+foram feitas numa pasta de teste, apagada no fim. A foto de teste é um JPEG de 4000×3000 com ruído
+(1,66 MB; uma foto real de telemóvel tem 3–5 MB).
+
+| Operação | Resultado | Data |
+| --- | --- | --- |
+| Listar uma pasta (pedido à rede) | mediana 523 ms, p90 683 ms, máx. 2 s (318 pastas) | 2026-12-20 |
+| Listar a mesma pasta outra vez (cache do `gvfsd`, válida 60 s) | 9–17 ms | 2026-12-20 |
+| Percorrer a árvore inteira da conta | 318 pastas e 3 888 itens em 180 s sem terminar | 2026-12-20 |
+| `query_info` | 3–8 ms (vem da cache do `gvfsd`, não da rede) | 2026-12-20 |
+| Transferir 1,66 MB (`gio::File::copy`) | 3,0 s a frio, 1,7 s à segunda (sem cache de conteúdo); primeiros bytes aos 1,1–1,8 s | 2026-12-20 |
+| Transferir 118 KB pela montagem FUSE | 1,1 s | 2026-12-20 |
+| Enviar 1,66 MB / 118 KB (`gio copy`) | 7,4 s / 4,1 s | 2026-12-20 |
+| `replace` de 118 KB | ~3,1 s | 2026-12-20 |
+| Renomear (`set_display_name`) | 1,3 s | 2026-12-20 |
+| Criar pasta | 2,4 s | 2026-12-20 |
+| Miniatura do servidor (`preview::icon`) | 96×72 px (~2 KB) seja qual for o tamanho pedido; 0,6–1 s; só aparece na listagem algum tempo depois do envio | 2026-12-20 |
+
+### Lado Graph (tarefa 1.6)
+
+Mesma conta e máquina, pela Microsoft Graph v1.0 com o token das Contas online do GNOME. Cada
+pedido abriu uma ligação nova (`curl`), que custou 0,6–0,9 s de TLS; um cliente com a ligação
+reutilizada poupa esse tempo a partir do segundo pedido.
+
+| Operação | Resultado | Data |
+| --- | --- | --- |
+| Token do GOA (`EnsureCredentials` + `GetAccessToken`, D-Bus) | 8–11 ms | 2026-12-20 |
+| `GET` de um item ou da unidade | 1,4–2,9 s | 2026-12-20 |
+| Criar pasta (`POST …/children`) | 2,2 s | 2026-12-20 |
+| `PUT` de 118 KB (com ou sem `If-Match`) | 2,4–3,5 s | 2026-12-20 |
+| `PUT` de 1,66 MB | 8,7 s | 2026-12-20 |
+| `PUT` recusado (409 nome ocupado / 412 `If-Match`) | 2,3–5,7 s | 2026-12-20 |
+| Lista de miniaturas de um item | 2,1 s | 2026-12-20 |
+| Transferir uma miniatura (96 / 176 / 800 px; 2 / 4 / 30 KB) | 1,3–1,5 s cada | 2026-12-20 |
+| `$batch` com 2 pedidos de miniaturas | 1,5 s | 2026-12-20 |
+| `/delta`: primeira volta (3 itens) / sem mudanças / incremental | 2,2 s / 1,4 s / 1,8 s | 2026-12-20 |
+| `DELETE` de uma pasta | 2,2 s | 2026-12-20 |
+| eTag depois de um envio | muda sozinho durante 10–20 s; cTag e data estáveis | 2026-12-20 |
+| Ficheiro enviado pela Graph visível na listagem do GVfs | ~60 s (cache do `gvfsd`) | 2026-12-20 |
