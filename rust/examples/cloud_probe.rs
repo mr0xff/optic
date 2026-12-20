@@ -27,6 +27,8 @@
 //!   graph thumbs <caminho>                   miniaturas small/medium/large e tempos
 //!   graph batch <pasta>                      miniaturas dos filhos num só $batch
 //!   graph delta <pasta> <ficheiro-estado>    /delta; à segunda usa o deltaLink guardado
+//! Com OPTIC_GRAPH_URL=http://localhost:8181/v1.0 e OPTIC_GRAPH_TOKEN=token-de-teste
+//! fala com a Graph simulada de tests/cloud (docker compose) em vez da real.
 //! Escrevem (só numa pasta de teste):
 //!   graph mkdir <pai|/> <nome>               cria uma pasta (conflictBehavior=fail)
 //!   graph put <caminho> <ficheiro> <atual|ctag|ctag:<valor>|errado|novo|->   PUT …/content com If-Match (eTag ou cTag)
@@ -362,7 +364,12 @@ mod graph {
     use std::process::{Command, Stdio};
     use std::time::Instant;
 
-    const GRAPH: &str = "https://graph.microsoft.com/v1.0";
+    const GRAPH_REAL: &str = "https://graph.microsoft.com/v1.0";
+
+    /// URL base da Graph: a real, ou a simulada de tests/cloud com `OPTIC_GRAPH_URL`.
+    fn graph() -> String {
+        std::env::var("OPTIC_GRAPH_URL").map(|u| u.trim_end_matches('/').to_string()).unwrap_or_else(|_| GRAPH_REAL.into())
+    }
     const GOA: &str = "org.gnome.OnlineAccounts";
 
     pub struct Token {
@@ -401,6 +408,13 @@ mod graph {
     }
 
     pub fn token() -> Result<Token, Box<dyn Error>> {
+        // token falso da Graph simulada: só com OPTIC_GRAPH_URL, para nunca o mandar à real
+        if let Ok(value) = std::env::var("OPTIC_GRAPH_TOKEN") {
+            if std::env::var("OPTIC_GRAPH_URL").is_err() {
+                return Err("OPTIC_GRAPH_TOKEN só é aceite com OPTIC_GRAPH_URL (Graph simulada)".into());
+            }
+            return Ok(Token { value, expires_in: 0 });
+        }
         let conn = gio::bus_get_sync(gio::BusType::Session, NO_CANCEL)?;
         let path = account(&conn)?;
         call(&conn, &path, "org.gnome.OnlineAccounts.Account", "EnsureCredentials", "(i)")?;
@@ -480,9 +494,9 @@ mod graph {
     fn item_url(path: &str) -> String {
         let path = path.trim_matches('/');
         if path.is_empty() {
-            format!("{GRAPH}/me/drive/root")
+            format!("{}/me/drive/root", graph())
         } else {
-            format!("{GRAPH}/me/drive/root:/{}:", glib::Uri::escape_string(path, Some("/"), false))
+            format!("{}/me/drive/root:/{}:", graph(), glib::Uri::escape_string(path, Some("/"), false))
         }
     }
 
@@ -499,11 +513,14 @@ mod graph {
         let sub = arg(args, 2, "o subcomando (drive, item, thumbs, batch, delta, mkdir, put, delete)")?;
         let t0 = Instant::now();
         let token = token()?;
-        println!("token do GOA: {} caracteres, expira em {} s (obtido em {:.0} ms)", token.value.len(), token.expires_in, ms(t0));
+        if std::env::var("OPTIC_GRAPH_URL").is_ok() {
+            println!("Graph em {} (OPTIC_GRAPH_URL)", graph());
+        }
+        println!("token: {} caracteres, expira em {} s (obtido em {:.0} ms)", token.value.len(), token.expires_in, ms(t0));
         let t = &token;
         match sub {
             "drive" => {
-                let r = get(t, &format!("{GRAPH}/me/drive?$select=driveType"))?;
+                let r = get(t, &format!("{}/me/drive?$select=driveType", graph()))?;
                 r.show("unidade");
                 println!("driveType: {}", r.json()["driveType"]);
             }
@@ -566,7 +583,7 @@ mod graph {
                 let ids: Vec<String> = r.json()["value"].as_array().into_iter().flatten().filter(|c| c["file"].is_object()).filter_map(|c| c["id"].as_str().map(String::from)).collect();
                 let requests: Vec<Value> = ids.iter().enumerate().map(|(i, id)| json!({"id": (i + 1).to_string(), "method": "GET", "url": format!("/me/drive/items/{id}/thumbnails?select=medium")})).collect();
                 let body = json!({ "requests": requests }).to_string();
-                let r = request(Some(t), "POST", &format!("{GRAPH}/$batch"), &["Content-Type: application/json".into()], None, Some(&body))?;
+                let r = request(Some(t), "POST", &format!("{}/$batch", graph()), &["Content-Type: application/json".into()], None, Some(&body))?;
                 r.show(&format!("$batch de {} miniaturas", ids.len()));
                 let ok = r.json()["responses"].as_array().map(|a| a.iter().filter(|x| x["status"] == 200).count()).unwrap_or(0);
                 println!("respostas 200: {ok} de {}", ids.len());
