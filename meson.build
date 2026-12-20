@@ -19,6 +19,16 @@ pkgdatadir = datadir / meson.project_name()
 subdir('data')
 subdir('rust')
 
+# Graph simulada do OneDrive (tests/cloud): testes do próprio simulador, sem Docker.
+test(
+  'graph-mock',
+  find_program('python3'),
+  args: ['-m', 'unittest', '-q', 'test_graph_mock'],
+  workdir: meson.project_source_root() / 'tests' / 'cloud' / 'graph-mock',
+  env: ['PYTHONDONTWRITEBYTECODE=1'],
+  timeout: 120,
+)
+
 gnome.post_install(
   glib_compile_schemas: true,
   gtk_update_icon_cache: true,

@@ -1,0 +1,60 @@
+# Servidores de teste do OneDrive (tarefa 1.4 de docs/onedrive.md).
+#
+#   docker compose -f tests/cloud/compose.yaml up -d --build
+#
+# - webdav: `rclone serve webdav` sobre a unidade, para o lado GVfs
+#   (dav://localhost:8180/, sem autenticação);
+# - graph: Microsoft Graph simulada sobre a mesma unidade, para o lado Graph
+#   (OPTIC_GRAPH_URL=http://localhost:8181/v1.0, OPTIC_GRAPH_TOKEN=token-de-teste).
+#
+# Os dois veem os mesmos ficheiros: o que se envia por um aparece no outro, o
+# que serve para simular alterações feitas noutro dispositivo. No primeiro
+# arranque, a unidade recebe as imagens de tests/fixtures em Imagens/.
+# Só escutam em 127.0.0.1. `down -v` apaga a unidade.
+
+name: optic-cloud
+
+services:
+  webdav:
+    image: rclone/rclone:1.76.1
+    command:
+      - serve
+      - webdav
+      - /data
+      - --addr=:8080
+      # o OneDrive real é lido pelo gvfsd com 60 s de cache; aqui a cache do
+      # rclone fica curta para não mascarar o que os testes querem ver
+      - --dir-cache-time=1s
+      - --poll-interval=0
+    ports:
+      - "127.0.0.1:${OPTIC_WEBDAV_PORT:-8180}:8080"
+    volumes:
+      - drive:/data
+    depends_on:
+      graph:
+        condition: service_healthy
+
+  graph:
+    build: graph-mock
+    environment:
+      GRAPH_MOCK_ROOT: /data
+      GRAPH_MOCK_TOKEN: token-de-teste
+      GRAPH_MOCK_SEED: /seed
+      # como o OneDrive: o eTag muda sozinho durante uns segundos depois de cada envio
+      GRAPH_MOCK_ETAG_DRIFT: "${GRAPH_MOCK_ETAG_DRIFT:-10}"
+      GRAPH_MOCK_DRIFT_STEP: "${GRAPH_MOCK_DRIFT_STEP:-3}"
+      GRAPH_MOCK_LATENCY: "${GRAPH_MOCK_LATENCY:-0}"
+    command: ["--verbose"]
+    ports:
+      - "127.0.0.1:${OPTIC_GRAPH_PORT:-8181}:8181"
+    volumes:
+      - drive:/data
+      - ../fixtures:/seed:ro
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8181/_mock/health')"]
+      interval: 2s
+      timeout: 2s
+      retries: 15
+
+volumes:
+  drive:
