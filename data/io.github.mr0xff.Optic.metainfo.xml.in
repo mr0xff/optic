@@ -5,11 +5,12 @@
   <project_license>GPL-3.0-or-later</project_license>
 
   <name>Optic</name>
-  <summary>Ver imagens e copiar o texto que contêm</summary>
+  <summary>Ver imagens, copiar o texto que contêm e recortá-las</summary>
   <description>
     <p>
       O Optic abre fotos instantaneamente e permite selecionar e copiar o
-      texto contido nelas, diretamente sobre a imagem.
+      texto contido nelas, diretamente sobre a imagem. Um editor simples
+      recorta, roda e endireita as fotos sem nunca estragar o original.
     </p>
     <ul>
       <li>Zoom com a roda, o teclado ou a pinça do touchpad, e navegação pelas imagens da pasta</li>
@@ -17,6 +18,9 @@
       <li>Reconhecimento de texto local com o Tesseract, sem enviar imagens para lado nenhum</li>
       <li>Reconhecimento ajustável nas preferências: idiomas, tipo de texto, precisão e confiança mínima</li>
       <li>Seleção de texto por arrasto, duplo e triplo clique, com cópia que mantém linhas e parágrafos</li>
+      <li>Editor com recorte livre ou em proporção fixa, rotação, espelho e endireitar, com anular e refazer</li>
+      <li>Grava uma cópia editada por omissão, com os metadados preservados; substituir o original pede confirmação</li>
+      <li>Rodar uma foto e guardá-la com uma tecla, sem perdas em JPEG, e mudar o nome a partir da barra superior</li>
     </ul>
   </description>
 
@@ -42,7 +46,15 @@
   <screenshots>
     <screenshot type="default">
       <caption>Modo texto: as palavras reconhecidas ficam destacadas sobre a imagem</caption>
-      <image>https://raw.githubusercontent.com/mr0xff/optic/main/data/screenshots/modo-texto.png</image>
+      <image>https://raw.githubusercontent.com/mr0xff/optic/v@VERSION@/data/screenshots/modo-texto.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Editor: uma foto endireitada e recortada em 16:9</caption>
+      <image>https://raw.githubusercontent.com/mr0xff/optic/v@VERSION@/data/screenshots/editor.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Visualizador: a foto aparece de imediato, com zoom e navegação na pasta</caption>
+      <image>https://raw.githubusercontent.com/mr0xff/optic/v@VERSION@/data/screenshots/visualizador.png</image>
     </screenshot>
   </screenshots>
 
@@ -63,9 +75,18 @@
   <content_rating type="oars-1.1" />
 
   <releases>
-    <release version="@VERSION@" date="2026-12-19">
+    <release version="0.2.0" date="2026-12-20">
       <description>
-        <p>Primeira versão: visualizador com zoom e navegação, modo texto com OCR e seleção e cópia de texto.</p>
+        <p>Preferências do reconhecimento de texto e documentação do editor.</p>
+        <ul>
+          <li>Preferências (Ctrl+,) para escolher os idiomas, o tipo de texto, a precisão e a confiança mínima do OCR, aplicadas logo à imagem aberta</li>
+          <li>Janela de atalhos, página de manual e descrição atualizadas com o editor e os atalhos em falta</li>
+        </ul>
+      </description>
+    </release>
+    <release version="0.1.0" date="2026-12-19">
+      <description>
+        <p>Primeira versão: visualizador com zoom e navegação, modo texto com OCR e seleção e cópia de texto, editor de recorte e rotação com exportação que preserva os metadados, rodar e guardar com Ctrl+R e mudar o nome com F2.</p>
       </description>
     </release>
   </releases>

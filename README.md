@@ -36,10 +36,10 @@ Optic precisa. Cada versão está na página [Releases](https://github.com/mr0xf
 com o `SHA256SUMS` para verificar o ficheiro descarregado:
 
 ```bash
-wget https://github.com/mr0xff/optic/releases/download/v0.1.0/optic_0.1.0-1_amd64.deb \
-     https://github.com/mr0xff/optic/releases/download/v0.1.0/SHA256SUMS
+wget https://github.com/mr0xff/optic/releases/download/v0.2.0/optic_0.2.0-1_amd64.deb \
+     https://github.com/mr0xff/optic/releases/download/v0.2.0/SHA256SUMS
 sha256sum --check --ignore-missing SHA256SUMS
-sudo apt install ./optic_0.1.0-1_amd64.deb
+sudo apt install ./optic_0.2.0-1_amd64.deb
 ```
 
 O `apt` instala também o Tesseract com os idiomas português e inglês. O Optic fica no menu de
@@ -100,11 +100,16 @@ Também se pode gerar o `.deb` localmente com `build-aux/make-deb.sh` (ver [Dese
 | Abrir | `Ctrl+O` | Arrastar um ficheiro para a janela |
 | Mudar o nome (a extensão fica igual) | `F2`; `Enter` confirma, `Esc` cancela | Clicar no nome do ficheiro na barra superior |
 | Rodar 90° e guardar (direita / esquerda) | `Ctrl+R` / `Ctrl+Shift+R` | — |
-| Editar (recortar, rodar, endireitar) | `Ctrl+E`; no editor, `Ctrl+S` guarda uma cópia e `Esc` cancela | Botão "Editar" na barra superior |
+| Editar (recortar, rodar, endireitar) | `Ctrl+E`; no editor, `Ctrl+S` guarda uma cópia, `Ctrl+C` copia o resultado e `Esc` cancela | Botão "Editar" na barra superior; "Guardar ▾" → Substituir original |
+| Anular / refazer (editor) | `Ctrl+Z` / `Ctrl+Shift+Z` | Botões na barra do editor |
+| Endireitar (editor) | `[` / `]` (±0,5°) | Deslizador no painel, de −45° a 45° |
+| Mover / redimensionar o recorte (editor) | Setas / `Shift`+setas | Arrastar o interior ou as 8 pegas |
 | Modo texto (reconhecer e mostrar o texto) | `Ctrl+T` | Botão na barra superior |
 | Selecionar texto (modo texto) | `Ctrl+A` tudo; `Esc` limpa | Arrastar sobre as palavras; duplo clique = palavra, triplo = linha; `Shift`+clique estende |
 | Copiar texto | `Ctrl+C` seleção; `Ctrl+Shift+C` tudo | Botão direito (ou toque longo): Copiar, Copiar tudo, Selecionar tudo |
 | Preferências (idiomas e reconhecimento de texto) | `Ctrl+,` | Menu principal → Preferências |
+| Atalhos de teclado | `Ctrl+?` | Menu principal → Atalhos de teclado |
+| Fechar a janela / sair | `Ctrl+W` / `Ctrl+Q` | — |
 
 Os resultados do OCR ficam em cache em `~/.cache/optic/ocr/`; uma imagem já lida mostra o texto de imediato.
 

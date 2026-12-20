@@ -22,6 +22,16 @@ ShortcutsWindow help_overlay {
       }
 
       ShortcutsShortcut {
+        title: C_("shortcut window", "Primeira imagem");
+        accelerator: "Home";
+      }
+
+      ShortcutsShortcut {
+        title: C_("shortcut window", "Última imagem");
+        accelerator: "End";
+      }
+
+      ShortcutsShortcut {
         title: C_("shortcut window", "Imagem anterior/seguinte");
         subtitle: C_("shortcut window", "Deslizar com dois dedos no touchpad");
         shortcut-type: gesture_two_finger_swipe_left;
@@ -69,7 +79,7 @@ ShortcutsWindow help_overlay {
     }
 
     ShortcutsGroup {
-      title: C_("shortcut window", "Editar");
+      title: C_("shortcut window", "Rodar");
 
       ShortcutsShortcut {
         title: C_("shortcut window", "Rodar para a direita e guardar");
@@ -80,6 +90,10 @@ ShortcutsWindow help_overlay {
         title: C_("shortcut window", "Rodar para a esquerda e guardar");
         accelerator: "<Primary><Shift>r";
       }
+    }
+
+    ShortcutsGroup {
+      title: C_("shortcut window", "Editor");
 
       ShortcutsShortcut {
         title: C_("shortcut window", "Abrir o editor");
@@ -87,13 +101,43 @@ ShortcutsWindow help_overlay {
       }
 
       ShortcutsShortcut {
-        title: C_("shortcut window", "Guardar cópia (no editor)");
+        title: C_("shortcut window", "Guardar cópia");
         accelerator: "<Primary>s";
       }
 
       ShortcutsShortcut {
-        title: C_("shortcut window", "Anular / refazer (no editor)");
-        accelerator: "<Primary>z <Primary><Shift>z";
+        title: C_("shortcut window", "Copiar o resultado");
+        accelerator: "<Primary>c";
+      }
+
+      ShortcutsShortcut {
+        title: C_("shortcut window", "Anular");
+        accelerator: "<Primary>z";
+      }
+
+      ShortcutsShortcut {
+        title: C_("shortcut window", "Refazer");
+        accelerator: "<Primary><Shift>z";
+      }
+
+      ShortcutsShortcut {
+        title: C_("shortcut window", "Endireitar 0,5°");
+        accelerator: "bracketleft bracketright";
+      }
+
+      ShortcutsShortcut {
+        title: C_("shortcut window", "Mover o recorte");
+        accelerator: "Left Right Up Down";
+      }
+
+      ShortcutsShortcut {
+        title: C_("shortcut window", "Redimensionar o recorte");
+        accelerator: "<Shift>Left <Shift>Right <Shift>Up <Shift>Down";
+      }
+
+      ShortcutsShortcut {
+        title: C_("shortcut window", "Cancelar");
+        accelerator: "Escape";
       }
     }
 
@@ -137,6 +181,11 @@ ShortcutsWindow help_overlay {
       ShortcutsShortcut {
         title: C_("shortcut window", "Atalhos de teclado");
         accelerator: "<Primary>question";
+      }
+
+      ShortcutsShortcut {
+        title: C_("shortcut window", "Fechar a janela");
+        accelerator: "<Primary>w";
       }
 
       ShortcutsShortcut {

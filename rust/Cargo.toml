@@ -1,6 +1,6 @@
 [package]
 name = "optic"
-version = "0.1.0"
+version = "0.2.0"
 authors = ["Cristo Muaco (Samurai)"]
 edition = "2021"
 # Rust do Debian 13; com o resolver abaixo o Cargo escolhe versões das
