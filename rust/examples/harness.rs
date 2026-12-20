@@ -10,7 +10,8 @@
 //!        editor (abre o editor, v2 Fase 7), einfo, grab:<pega>:dx:dy (nw, n, ne, e, se, s, sw, w, move),
 //!        grabanim:<pega>:segundos, slideanim:segundos, aspect:<rótulo>, portrait:0|1,
 //!        nudge:dx:dy[:shift], straighten:graus (deslizador), actions:a,b,c (ativas e atalhos),
-//!        export:clip|copy|replace (v2 Fase 8, sem diálogo), exported (espera), clipimg, ls:pasta,
+//!        export:clip|copy|replace (v2 Fase 8, sem diálogo), exported (espera), clipimg,
+//!        clipnow (conteúdo posto pela janela, sem passar pelo compositor), ls:pasta,
 //!        rename (abre o campo do nome), name:<texto>, enter, blur, clickout (clique fora do campo),
 //!        rotate-cw / rotate-ccw (Ctrl+R / Ctrl+Shift+R), rotated (espera pela gravação),
 //!        set:<chave>=<valor> (GSettings, ex.: set:ocr-layout=sparse), text (texto
@@ -350,6 +351,23 @@ fn main() -> glib::ExitCode {
                         };
                         win.export_edit(kind);
                         println!("export {} a_exportar={}", parts[1], win.is_exporting());
+                    }
+                    "clipnow" => {
+                        // O que a janela pôs na área de transferência, sem passar pelo
+                        // compositor (em Wayland, sem foco, a escrita não chega lá).
+                        let clip = win.clipboard();
+                        match clip.content() {
+                            Some(p) => {
+                                let texture = p.value(gdk::Texture::static_type()).ok().and_then(|v| v.get::<gdk::Texture>().ok());
+                                let text = p.value(String::static_type()).ok().and_then(|v| v.get::<String>().ok());
+                                match (texture, text) {
+                                    (Some(t), _) => println!("clipnow imagem {}x{}", t.width(), t.height()),
+                                    (None, Some(t)) => println!("clipnow texto {:?}", t),
+                                    _ => println!("clipnow formatos {}", p.formats().to_str()),
+                                }
+                            }
+                            None => println!("clipnow vazio"),
+                        }
                     }
                     "clipimg" => {
                         win.clipboard().read_texture_async(gio::Cancellable::NONE, |res| match res {

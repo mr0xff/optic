@@ -223,6 +223,11 @@ impl OpticCanvas {
         self.imp().texture.borrow().clone()
     }
 
+    /// Orientação EXIF (1–8) da textura mostrada.
+    pub fn orientation(&self) -> u8 {
+        self.imp().orientation.get()
+    }
+
     /// Tamanho da imagem orientada, em pixels.
     pub fn image_size(&self) -> (i32, i32) {
         (self.imp().img_w.get(), self.imp().img_h.get())

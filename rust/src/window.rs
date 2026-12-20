@@ -13,6 +13,7 @@ use gtk::{gdk, gio, glib};
 
 use crate::canvas::OpticCanvas;
 use crate::crop_overlay::CropOverlay;
+use crate::edit::EditState;
 use crate::editor::{EditorPanel, STRAIGHTEN_STEP};
 use crate::export::{self, ExportError, Rendered, Target};
 use crate::folder::{list_images, sort_natural, IMAGE_SUFFIXES};
@@ -268,12 +269,15 @@ impl OpticWindow {
                 let canvas = &w.imp().canvas;
                 if canvas.is_fit() { canvas.zoom_original(None) } else { canvas.reset_zoom() }
             })),
-            // Ctrl+C: no editor copia a imagem recortada; fora dele, o texto selecionado.
+            // Ctrl+C: no editor copia a imagem recortada; no modo texto com uma
+            // seleção, o texto; senão, a imagem como se vê.
             simple("copy", Box::new(|w| {
                 if w.is_editing() {
                     w.export_edit(ExportKind::Clipboard);
-                } else {
+                } else if w.has_text_selection() {
                     w.copy(w.imp().ocr_overlay.selected_text());
+                } else {
+                    w.copy_image();
                 }
             })),
             simple("copy-all", Box::new(|w| w.copy(w.imp().ocr_overlay.all_text()))),
@@ -726,16 +730,41 @@ impl OpticWindow {
 
     // --- seleção e cópia (Fase 3) ---------------------------------------------
 
-    fn update_text_actions(&self) {
+    fn has_text_selection(&self) -> bool {
         let overlay = &self.imp().ocr_overlay;
+        overlay.is_active() && overlay.has_selection()
+    }
+
+    fn update_text_actions(&self) {
+        let imp = self.imp();
+        let overlay = &imp.ocr_overlay;
         // A mudar o nome, Ctrl+A e Ctrl+C são do campo de texto.
-        let active = overlay.is_active() && !self.is_renaming();
+        let renaming = self.is_renaming();
+        let active = overlay.is_active() && !renaming;
         let selected = active && overlay.has_selection();
-        let can_copy_edit = self.is_editing() && !self.is_exporting();
-        self.action("copy").set_enabled(selected || can_copy_edit);
+        let idle = !self.is_exporting();
+        let can_copy_edit = self.is_editing() && idle;
+        let has_image = imp.shown_image_id.get() != 0 && imp.canvas.texture().is_some();
+        let can_copy_image = has_image && !self.is_editing() && !renaming && idle;
+        self.action("copy").set_enabled(selected || can_copy_edit || can_copy_image);
         self.action("copy-all").set_enabled(active);
         self.action("select-all").set_enabled(active);
         self.action("clear-selection").set_enabled(selected);
+    }
+
+    /// Ctrl+C no visualizador: a imagem inteira como se vê, com a orientação
+    /// EXIF aplicada. Sem rotação EXIF a textura mostrada serve tal como está;
+    /// com ela, a imagem é rodada fora da thread da UI pelo exportador.
+    fn copy_image(&self) {
+        let imp = self.imp();
+        let Some(texture) = imp.canvas.texture() else { return };
+        let (w, h) = imp.canvas.image_size();
+        if imp.canvas.orientation() == 1 {
+            self.clipboard().set_texture(&texture);
+            self.toast(&format!("Imagem copiada ({w} × {h})"));
+        } else {
+            self.export_with(ExportKind::Clipboard, EditState::new(w as f64, h as f64));
+        }
     }
 
     fn copy(&self, text: String) {
@@ -1121,8 +1150,15 @@ impl OpticWindow {
     /// Aplica a edição à imagem em resolução total numa thread (regra 4 da v2) e
     /// copia-a ou grava-a. Substituir não pergunta nada aqui: ver `confirm_replace`.
     pub fn export_edit(&self, kind: ExportKind) {
+        if let Some(edit) = self.imp().editor_panel.present() {
+            self.export_with(kind, edit);
+        }
+    }
+
+    /// Exporta `edit` (do editor, ou a identidade para copiar a imagem tal como está).
+    fn export_with(&self, kind: ExportKind, edit: EditState) {
         let imp = self.imp();
-        let (Some(edit), Some(path)) = (imp.editor_panel.present(), imp.current.borrow().clone()) else { return };
+        let Some(path) = imp.current.borrow().clone() else { return };
         if self.is_exporting() {
             return;
         }

@@ -106,6 +106,7 @@ Também se pode gerar o `.deb` localmente com `build-aux/make-deb.sh` (ver [Dese
 | Mover / redimensionar o recorte (editor) | Setas / `Shift`+setas | Arrastar o interior ou as 8 pegas |
 | Modo texto (reconhecer e mostrar o texto) | `Ctrl+T` | Botão na barra superior |
 | Selecionar texto (modo texto) | `Ctrl+A` tudo; `Esc` limpa | Arrastar sobre as palavras; duplo clique = palavra, triplo = linha; `Shift`+clique estende |
+| Copiar a imagem | `Ctrl+C` (sem texto selecionado); a foto inteira, já com a orientação certa | — |
 | Copiar texto | `Ctrl+C` seleção; `Ctrl+Shift+C` tudo | Botão direito (ou toque longo): Copiar, Copiar tudo, Selecionar tudo |
 | Preferências (idiomas e reconhecimento de texto) | `Ctrl+,` | Menu principal → Preferências |
 | Atalhos de teclado | `Ctrl+?` | Menu principal → Atalhos de teclado |
