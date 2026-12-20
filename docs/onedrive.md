@@ -197,7 +197,7 @@ Mantêm-se as regras do Roadmap: cada fase fecha quando todos os critérios pass
 - [x] Medir no i5-6500: listagens, transferência de uma foto de 12 MP, latência e tamanho do `preview::icon`, pela API GIO e pela montagem FUSE (números em [medicoes.md](medicoes.md#onedrive-pelo-gvfs-spike-o1-do-plano-do-onedrive))
 - [x] Confirmar nomes, `replace` com etag e monitor de pasta (resultados abaixo: dois dos três pressupostos falham)
 - [x] Números e conclusões registados neste documento
-- [ ] Servidor de testes em Docker: WebDAV (`rclone serve webdav`) para o lado GVfs e uma Graph simulada para o lado Graph, tarefa 1.4
+- [x] Servidor de testes em Docker: WebDAV (`rclone serve webdav`) para o lado GVfs e uma Graph simulada para o lado Graph, tarefa 1.4 ([tests/cloud](../tests/cloud/README.md))
 - [x] Confirmar o lado Graph com a conta real (token do GOA, `GET` por caminho, `PUT` com `If-Match` errado → 412, miniaturas, `/delta`), tarefa 1.6
 
 #### Resultados do O1 (20 de dezembro de 2026)
@@ -238,7 +238,26 @@ Medido com `cloud_probe graph …` contra a mesma conta (pessoal, `driveType` `p
 
 Cada pedido custou 1,4–3,5 s no total, dos quais ~0,6–0,9 s a abrir a ligação TLS (um `curl` por pedido). O cliente do O2 tem de reutilizar a ligação (`soup3::Session`), agrupar miniaturas em `$batch` e nunca pôr a Graph no caminho do primeiro frame. Números em [medicoes.md](medicoes.md#lado-graph-tarefa-16).
 
-**Critério de continuar: cumprido.** O O1 fica fechado, à exceção do servidor de testes em Docker (1.4).
+**Critério de continuar: cumprido.**
+
+#### Resultados da tarefa 1.4 — servidores de teste (20 de dezembro de 2026)
+
+`tests/cloud/compose.yaml` arranca o `rclone serve webdav` (`rclone/rclone:1.76.1`, em `dav://localhost:8180/`) e a Graph simulada (`tests/cloud/graph-mock/graph_mock.py`, só biblioteca padrão de Python, em `http://localhost:8181/v1.0`) sobre o **mesmo volume**: o que entra por um lado aparece no outro, como uma alteração feita noutro dispositivo. O `cloud_probe` fala com a simulada com `OPTIC_GRAPH_URL` e `OPTIC_GRAPH_TOKEN` (o token falso é recusado sem o URL, para nunca chegar à Graph real).
+
+A sequência da 1.6 corrida contra os contentores dá os mesmos códigos que a conta real: 201/409 com `conflictBehavior=fail`, 412 com `If-Match` errado ou cTag antigo, 200 com o cTag atual, miniaturas 96/176/800 px, `$batch` e `/delta` (primeira volta, sem mudanças → 0 itens, incremental). O cruzamento também bate:
+
+| Ação pelo GVfs (WebDAV) | Visto pela Graph simulada |
+| --- | --- |
+| Substituir o conteúdo | Mesmo ID, cTag novo |
+| Renomear | Mesmo ID e cTag, eTag novo; na `/delta` vem com o nome novo |
+| Apagar | `/delta` traz o item com `deleted` |
+| Transferir um ficheiro enviado pela Graph | Conteúdo igual, byte a byte |
+
+Depois de reiniciar o simulador, o `deltaLink` antigo dá 410 `resyncRequired`, o caso em que o Optic tem de recomeçar a `/delta` do zero. O simulador tem 12 testes próprios (`test_graph_mock.py`) que correm no `meson test` sem Docker, incluindo o eTag que muda sozinho (um `If-Match` com o eTag devolvido por um envio falha uns segundos depois; com o cTag passa), sessões de envio por partes e falhas 429 injetadas com `Retry-After`.
+
+**Na CI:** os serviços do GitHub Actions não aceitam argumentos de arranque (o `rclone` precisa de `serve webdav …`) nem imagens por construir, por isso a CI corre só os testes do simulador, pelo `meson test`. Os testes de integração da 2.13 arrancam lá a Graph simulada como processo (`python3 graph_mock.py`) e o WebDAV com o pacote `rclone` do Debian, com o `gvfsd` numa sessão D-Bus própria (`dbus-run-session`).
+
+O O1 fica fechado.
 
 ### Fase O2 — Cache de leitura · `feat/onedrive-leitura`
 
@@ -282,7 +301,7 @@ flowchart LR
     O4 --> FX
 ```
 
-- O **O1** não mexe no código da aplicação e pode correr em paralelo com a Fase 9; falta-lhe o lado Graph (1.6) e o servidor de testes (1.4).
+- O **O1** não mexe no código da aplicação e pode correr em paralelo com a Fase 9; está concluído (tarefas 1.1–1.6).
 - O **O2** só começa depois de a 0.2.0 sair, para o OneDrive entrar na 0.3.0 sem atrasar o editor.
 - O **O3** e o **O4** podem correr em paralelo (branches e sessões separadas): o O3 mexe na abertura e na navegação, o O4 na gravação. Ambos tocam em `window.rs`, em funções diferentes (`open_file`/`on_folder_scanned` contra `rotate`/`setup_rename`/exportação); quem entrar depois na `main` resolve os conflitos.
 
@@ -295,11 +314,11 @@ Tamanhos relativos: P (≤ 1 dia), M (2–4 dias), G (≥ 1 semana).
 | 1.1 | Exemplo `cloud_probe` que, sobre um URI `onedrive://`, lista uma pasta com os atributos do plano, transfere um ficheiro com progresso, lê o `preview::icon`, faz `replace` com etag certo e errado e `set_display_name`, tudo numa pasta de teste `Optic-teste`, e imprime os tempos | `rust/examples/cloud_probe.rs` | M |
 | 1.2 | Repetir as medições pela montagem FUSE (`/run/user/…/gvfs/`) para ter a referência do comportamento atual | — | P |
 | 1.3 | Deixar o monitor de pasta ligado e alterar ficheiros pelo telemóvel/web: registar se e quando chegam eventos | `cloud_probe` (modo `monitor`) | P |
-| 1.4 | Servidor de testes em Docker (`docker compose`): `rclone serve webdav` (imagem oficial `rclone/rclone`) acedido por `dav://localhost` para o lado GVfs, e uma Graph simulada (servidor HTTP pequeno que responde a item por caminho, `PUT` com `If-Match` → 412, `/delta` com `deltaLink`, miniaturas e `$batch`) para o lado Graph; o Optic aponta para ela com `OPTIC_GRAPH_URL` e um token falso, só em testes. Confirmar que corre na CI (serviços do GitHub Actions) | `tests/cloud/compose.yaml`, `tests/cloud/graph-mock/` | M |
+| 1.4 | Servidor de testes em Docker (`docker compose`): `rclone serve webdav` (imagem oficial `rclone/rclone`) acedido por `dav://localhost` para o lado GVfs, e uma Graph simulada (servidor HTTP pequeno que responde a item por caminho, `PUT` com `If-Match` → 412, `/delta` com `deltaLink`, miniaturas e `$batch`) para o lado Graph; o Optic aponta para ela com `OPTIC_GRAPH_URL` e um token falso, só em testes. Na CI correm os testes do simulador pelo `meson test`; os serviços do GitHub Actions não servem para o `rclone` (ver resultados) | `tests/cloud/compose.yaml`, `tests/cloud/graph-mock/`, `meson.build` | M |
 | 1.5 | Registar números em `docs/medicoes.md` e conclusões aqui; fechar as decisões em aberto que dependem do spike (margem, janela de 30 dias, custo de percorrer árvores fixadas) | `docs/medicoes.md`, `docs/onedrive.md` | P |
 | 1.6 | Lado Graph no `cloud_probe`: token pelo D-Bus do GOA (sem o imprimir), `GET /me/drive/root:/caminho`, `PUT` com `If-Match` (eTag e cTag) certo e errado numa pasta de teste, miniaturas e `$batch`, `/delta` de uma pasta (primeira volta e incremental); pedidos pelo `curl` com o token na entrada padrão | `rust/examples/cloud_probe.rs` | M |
 
-**Critério de continuar** (revisto depois das medições): o token do GOA serve para a Graph, o `PUT` com `If-Match` errado devolve 412, a `/delta` devolve um `deltaLink` utilizável e as miniaturas chegam em tamanho útil. **Cumprido** na tarefa 1.6, com uma correção ao plano: `If-Match` com o cTag e não com o eTag. As miniaturas levaram 1,3–1,5 s cada com uma ligação nova; com a ligação reutilizada e `$batch` devem descer para perto do tempo do servidor (a confirmar no O2). Falta só a 1.4.
+**Critério de continuar** (revisto depois das medições): o token do GOA serve para a Graph, o `PUT` com `If-Match` errado devolve 412, a `/delta` devolve um `deltaLink` utilizável e as miniaturas chegam em tamanho útil. **Cumprido** na tarefa 1.6, com uma correção ao plano: `If-Match` com o cTag e não com o eTag. As miniaturas levaram 1,3–1,5 s cada com uma ligação nova; com a ligação reutilizada e `$batch` devem descer para perto do tempo do servidor (a confirmar no O2). A 1.4 também está feita (ver resultados).
 
 ### O2 — Cache de leitura · `feat/onedrive-leitura`
 
@@ -319,7 +338,7 @@ Tamanhos relativos: P (≤ 1 dia), M (2–4 dias), G (≥ 1 semana).
 | 2.10 | Fixar: marca recursiva no índice, transferência ao abrir a pasta, fotos abertas recentemente e fotos novas (janela em dias); revalidação da árvore fixada ao abrir, ao atualizar e no arranque | `rust/src/cloud/fetch.rs`, `rust/src/cloud/index.rs` | M |
 | 2.11 | Chaves GSettings (margem em percentagem e mínimo, janela das fotos novas, pré-carregar em ligação limitada) e grupo "Nuvem" na janela de Preferências | `data/io.github.mr0xff.Optic.gschema.xml`, `data/ui/preferences.blp`, `rust/src/preferences.rs` | P |
 | 2.12 | Registar no `gtk::RecentManager` todas as imagens abertas | `rust/src/window.rs` | P |
-| 2.13 | Testes de integração com os contentores da 1.4 (listar e transferir pelo WebDAV; cTag, miniaturas e `/delta` pela Graph simulada; sem rede); ignorados quando os contentores não estão a correr | `rust/tests/cloud.rs` | M |
+| 2.13 | Testes de integração com os servidores da 1.4 (listar e transferir pelo WebDAV; cTag, miniaturas e `/delta` pela Graph simulada; sem rede); localmente com o `compose.yaml`, na CI com `python3 graph_mock.py` e o pacote `rclone` do Debian, com o `gvfsd` em `dbus-run-session`; ignorados quando nenhum está disponível | `rust/tests/cloud.rs`, `.github/workflows/ci.yml` | M |
 | 2.14 | Harness: abrir um URI remoto e medir primeiro frame, imagem seguinte e frames durante a transferência; números em `docs/medicoes.md` | `rust/examples/harness.rs`, `docs/medicoes.md` | P |
 
 ### O3 — Ecrã inicial e página "Pasta na nuvem" · `feat/onedrive-navegacao`
