@@ -741,41 +741,33 @@ impl OpticCanvas {
             return glib::Propagation::Proceed;
         }
         let imp = self.imp();
-        let wheel = controller.unit() == gdk::ScrollUnit::Wheel;
         let state = controller.current_event_state();
-        if state.contains(gdk::ModifierType::CONTROL_MASK) {
-            if dy != 0.0 {
-                if wheel {
-                    // Roda com degraus: cada degrau anima o zoom.
-                    self.zoom_by(ZOOM_STEP.powf(-dy), imp.pointer.get());
-                } else {
-                    // Touchpad: já é contínuo, segue os dedos sem animação.
-                    self.zoom_by_now((-dy / 100.0).exp(), imp.pointer.get());
+        let input = ScrollInput {
+            wheel: controller.unit() == gdk::ScrollUnit::Wheel,
+            ctrl: state.contains(gdk::ModifierType::CONTROL_MASK),
+            shift: state.contains(gdk::ModifierType::SHIFT_MASK),
+            can_pan: self.can_pan(),
+            dx,
+            dy,
+        };
+        match scroll_action(input) {
+            ScrollAction::Zoom { factor, animated: true } => self.zoom_by(factor, imp.pointer.get()),
+            ScrollAction::Zoom { factor, animated: false } => self.zoom_by_now(factor, imp.pointer.get()),
+            ScrollAction::Pan(x, y) => self.pan_by(x, y),
+            ScrollAction::Navigate(step) => self.navigate(step),
+            ScrollAction::Swipe(dx) => {
+                if !imp.swipe_done.get() {
+                    imp.swipe_dx.set(imp.swipe_dx.get() + dx);
+                    if imp.swipe_dx.get().abs() >= SWIPE_THRESHOLD_PX {
+                        imp.swipe_done.set(true);
+                        self.navigate(if imp.swipe_dx.get() > 0.0 { 1 } else { -1 });
+                    }
                 }
             }
-            return glib::Propagation::Stop;
+            ScrollAction::Consume => {}
+            ScrollAction::Ignore => return glib::Propagation::Proceed,
         }
-        if self.can_pan() {
-            let step = if wheel { WHEEL_PAN_PX } else { 1.0 };
-            let (dx, dy) = if state.contains(gdk::ModifierType::SHIFT_MASK) && dx == 0.0 { (dy, 0.0) } else { (dx, dy) };
-            self.pan_by(-dx * step, -dy * step);
-            return glib::Propagation::Stop;
-        }
-        if dx != 0.0 && dx.abs() >= dy.abs() {
-            if wheel {
-                // Roda inclinada ou rato com eixo horizontal.
-                self.navigate(if dx > 0.0 { 1 } else { -1 });
-            } else if !imp.swipe_done.get() {
-                // Deslize de dois dedos no touchpad.
-                imp.swipe_dx.set(imp.swipe_dx.get() + dx);
-                if imp.swipe_dx.get().abs() >= SWIPE_THRESHOLD_PX {
-                    imp.swipe_done.set(true);
-                    self.navigate(if imp.swipe_dx.get() > 0.0 { 1 } else { -1 });
-                }
-            }
-            return glib::Propagation::Stop;
-        }
-        glib::Propagation::Proceed
+        glib::Propagation::Stop
     }
 
     fn on_pinch(&self, gesture: &gtk::GestureZoom, delta: f64) {
@@ -803,6 +795,63 @@ impl OpticCanvas {
     }
 }
 
+/// Um evento de roda ou de deslize no touchpad, sem GTK (testável).
+#[derive(Clone, Copy, Debug)]
+struct ScrollInput {
+    /// Roda com degraus (`gdk::ScrollUnit::Wheel`); falso no touchpad.
+    wheel: bool,
+    ctrl: bool,
+    shift: bool,
+    /// A imagem ampliada excede a janela.
+    can_pan: bool,
+    dx: f64,
+    dy: f64,
+}
+
+#[derive(Debug, PartialEq)]
+enum ScrollAction {
+    /// Zoom à volta do cursor: animado na roda, a seguir os dedos no touchpad.
+    Zoom { factor: f64, animated: bool },
+    Pan(f64, f64),
+    Navigate(i32),
+    /// Deslize horizontal do touchpad, acumulado até `SWIPE_THRESHOLD_PX`.
+    Swipe(f64),
+    /// Evento usado sem efeito (Ctrl + deslize horizontal).
+    Consume,
+    Ignore,
+}
+
+/// Roda do rato: zoom à volta do cursor, com ou sem Ctrl (como no Fotos do
+/// Windows); Shift+roda desloca na horizontal e a roda inclinada desloca ou muda
+/// de imagem. Touchpad: o deslize de dois dedos desloca a imagem ampliada ou muda
+/// de imagem, e o zoom é Ctrl + deslize ou pinça.
+fn scroll_action(i: ScrollInput) -> ScrollAction {
+    let wheel_zoom = i.wheel && !i.shift && i.dy != 0.0;
+    if wheel_zoom || i.ctrl {
+        if i.dy == 0.0 {
+            return ScrollAction::Consume;
+        }
+        return if i.wheel {
+            ScrollAction::Zoom { factor: ZOOM_STEP.powf(-i.dy), animated: true }
+        } else {
+            ScrollAction::Zoom { factor: (-i.dy / 100.0).exp(), animated: false }
+        };
+    }
+    if i.can_pan {
+        let step = if i.wheel { WHEEL_PAN_PX } else { 1.0 };
+        let (dx, dy) = if i.shift && i.dx == 0.0 { (i.dy, 0.0) } else { (i.dx, i.dy) };
+        return ScrollAction::Pan(-dx * step, -dy * step);
+    }
+    if i.dx != 0.0 && i.dx.abs() >= i.dy.abs() {
+        return if i.wheel {
+            ScrollAction::Navigate(if i.dx > 0.0 { 1 } else { -1 })
+        } else {
+            ScrollAction::Swipe(i.dx)
+        };
+    }
+    ScrollAction::Ignore
+}
+
 /// Estado da animação de zoom no instante `t` (0–1), entre `from` e `to`
 /// (escala, x, y). A escala é interpolada em escala logarítmica e o deslocamento
 /// mantém fixo o ponto do ecrã que a transformação inicial e a final partilham.
@@ -821,7 +870,42 @@ fn interpolate(from: (f64, f64, f64), to: (f64, f64, f64), t: f64) -> (f64, f64,
 
 #[cfg(test)]
 mod tests {
-    use super::interpolate;
+    use super::{interpolate, scroll_action, ScrollAction, ScrollInput, WHEEL_PAN_PX, ZOOM_STEP};
+
+    fn ev(wheel: bool, ctrl: bool, shift: bool, can_pan: bool, dx: f64, dy: f64) -> ScrollAction {
+        scroll_action(ScrollInput { wheel, ctrl, shift, can_pan, dx, dy })
+    }
+
+    #[test]
+    fn mouse_wheel_zooms_without_ctrl_even_when_zoomed_in() {
+        for can_pan in [false, true] {
+            for ctrl in [false, true] {
+                assert_eq!(ev(true, ctrl, false, can_pan, 0.0, -1.0), ScrollAction::Zoom { factor: ZOOM_STEP, animated: true });
+                assert_eq!(ev(true, ctrl, false, can_pan, 0.0, 1.0), ScrollAction::Zoom { factor: 1.0 / ZOOM_STEP, animated: true });
+            }
+        }
+        // rodas de alta resolução mandam frações de degrau
+        let ScrollAction::Zoom { factor, .. } = ev(true, false, false, false, 0.0, -0.25) else { panic!() };
+        assert!((factor - ZOOM_STEP.powf(0.25)).abs() < 1e-12);
+    }
+
+    #[test]
+    fn shift_wheel_pans_horizontally_and_tilt_navigates() {
+        assert_eq!(ev(true, false, true, true, 0.0, 1.0), ScrollAction::Pan(-WHEEL_PAN_PX, 0.0));
+        assert_eq!(ev(true, false, true, false, 0.0, 1.0), ScrollAction::Ignore);
+        assert_eq!(ev(true, false, false, false, 1.0, 0.0), ScrollAction::Navigate(1));
+        assert_eq!(ev(true, false, false, false, -1.0, 0.0), ScrollAction::Navigate(-1));
+        assert_eq!(ev(true, false, false, true, 1.0, 0.0), ScrollAction::Pan(-WHEEL_PAN_PX, 0.0));
+    }
+
+    #[test]
+    fn touchpad_keeps_pan_swipe_and_ctrl_zoom() {
+        assert_eq!(ev(false, false, false, true, 3.0, -5.0), ScrollAction::Pan(-3.0, 5.0));
+        assert_eq!(ev(false, false, false, false, 4.0, 1.0), ScrollAction::Swipe(4.0));
+        assert_eq!(ev(false, false, false, false, 0.0, 6.0), ScrollAction::Ignore);
+        assert_eq!(ev(false, true, false, true, 0.0, -100.0), ScrollAction::Zoom { factor: 1f64.exp(), animated: false });
+        assert_eq!(ev(false, true, false, true, 5.0, 0.0), ScrollAction::Consume);
+    }
 
     #[test]
     fn interpolation_ends_match_and_is_a_pure_zoom() {
