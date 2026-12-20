@@ -47,7 +47,7 @@ Verificado no Debian 13: `gvfs-backends` 1.57.2 (inclui `gvfsd-onedrive`), `gnom
 | Cache de miniaturas freedesktop (`~/.cache/thumbnails/large`) | Partilhada com o Ficheiros (Nautilus), nos dois sentidos |
 | `GNotification` | Envios em curso, conflitos e erros, também com a janela fechada |
 | `gio::File::query_filesystem_info` (`filesystem::free`, `filesystem::size`) | Espaço livre do disco da cache, que é o limite da cache |
-| `GSettings` | Margem de espaço livre, pré-carregar em ligação limitada |
+| `GSettings` + janela de Preferências (`Ctrl+,`) | Grupo "Nuvem": margem de espaço livre, janela das fotos novas, pré-carregar em ligação limitada |
 
 O que o GNOME **não** dá: a `libmsgraph` 0.3 não tem a API `delta` do Drive (só a do correio) e o `gvfsd-onedrive` não expõe `filesystem::size`/`filesystem::free`, por isso não há quota nem deteção eficiente de mudanças remotas sem falar diretamente com a Graph (ver [decisões](#decisões-em-aberto)).
 
@@ -255,9 +255,9 @@ Tamanhos relativos: P (≤ 1 dia), M (2–4 dias), G (≥ 1 semana).
 | 2.6 | Deteção: volumes OneDrive do `VolumeMonitor`; pastas sincronizadas (`sync_dir` do cliente `onedrive`, montagens `fuse.rclone` de remotos OneDrive); tradução de um item remoto para o caminho sincronizado quando existe | `rust/src/cloud/detect.rs` | M |
 | 2.7 | Janela: `open_file` aceita `Source::Remote`; `load` pede à thread de transferências e entrega o caminho na cache ao `ImageLoader`; `on_folder_scanned` com a listagem remota ordenada por `display-name`; pré-carregar ±2 | `rust/src/window.rs` | G |
 | 2.8 | Interface mínima da transferência: miniatura ampliada + barra de progresso + Cancelar; estado no subtítulo; `Adw.Banner` sem ligação | `data/ui/window.blp`, `rust/src/window.rs` | M |
-| 2.9 | Cache do OCR com chave conta + ID + etag para ficheiros remotos | `rust/src/ocr/service.rs` | P |
+| 2.9 | Cache do OCR: para ficheiros remotos, `cache_key` junta conta + ID + etag às `OcrOptions` (em vez de caminho + mtime) | `rust/src/ocr/service.rs` | P |
 | 2.10 | Fixar: marca recursiva no índice, transferência ao abrir a pasta, fotos abertas recentemente e fotos novas (janela em dias); revalidação da árvore fixada ao abrir, ao atualizar e no arranque | `rust/src/cloud/fetch.rs`, `rust/src/cloud/index.rs` | M |
-| 2.11 | Chaves GSettings: margem (percentagem e mínimo), janela das fotos novas, pré-carregar em ligação limitada | `data/io.github.mr0xff.Optic.gschema.xml` | P |
+| 2.11 | Chaves GSettings (margem em percentagem e mínimo, janela das fotos novas, pré-carregar em ligação limitada) e grupo "Nuvem" na janela de Preferências | `data/io.github.mr0xff.Optic.gschema.xml`, `data/ui/preferences.blp`, `rust/src/preferences.rs` | P |
 | 2.12 | Registar no `gtk::RecentManager` todas as imagens abertas | `rust/src/window.rs` | P |
 | 2.13 | Testes de integração com o WebDAV da 1.4 (listar, transferir, etag mudado, sem rede); ignorados quando o servidor não está disponível | `rust/tests/cloud.rs` | M |
 | 2.14 | Harness: abrir um URI remoto e medir primeiro frame, imagem seguinte e frames durante a transferência; números em `docs/medicoes.md` | `rust/examples/harness.rs`, `docs/medicoes.md` | P |
@@ -271,7 +271,7 @@ Tamanhos relativos: P (≤ 1 dia), M (2–4 dias), G (≥ 1 semana).
 | 3.3 | Página "Pasta na nuvem": `Adw.NavigationView`, `gtk::GridView` com modelo de pastas + fotos, célula com miniatura pedida no `bind` e cancelada no `unbind`, emblemas, células-esqueleto, esbatido sem rede | `data/ui/cloud-folder.blp`, `rust/src/cloud_folder.rs` | G |
 | 3.4 | Barra da página: título com popover do caminho, alternar "Fixar", Atualizar, menu de ordenação; diferenças da revalidação aplicadas ao modelo sem perder a posição | `rust/src/cloud_folder.rs` | M |
 | 3.5 | Abrir uma foto da grelha com a lista da pasta já pronta; botão voltar no visualizador que regressa à grelha na mesma posição | `rust/src/window.rs`, `data/ui/window.blp` | M |
-| 3.6 | Menus de contexto (conta, pasta fixada, miniatura recente) e diálogo "Gerir espaço" (`Adw.PreferencesDialog`) | `rust/src/home.rs`, `data/ui/home.blp` | M |
+| 3.6 | Menus de contexto (conta, pasta fixada, miniatura recente) e diálogo "Gerir espaço" (`Adw.PreferencesDialog`; as opções ficam nas Preferências, o diálogo mostra o espaço por pasta e liberta) | `rust/src/home.rs`, `data/ui/home.blp` | M |
 | 3.7 | Acessibilidade: nomes acessíveis das células ("praia.jpg, neste dispositivo"), navegação por teclado na grelha e no ecrã inicial | `rust/src/cloud_folder.rs`, `rust/src/home.rs` | P |
 | 3.8 | Harness: capturas do ecrã inicial e da página com um índice preparado (1 000 fotos falsas); `anim` a deslizar; metas de abertura de pasta e miniaturas | `rust/examples/harness.rs`, `docs/medicoes.md` | M |
 
