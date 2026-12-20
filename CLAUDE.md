@@ -255,8 +255,8 @@ Mantêm-se as regras do Roadmap: cada fase fecha quando todos os critérios pass
    - [x] Metas de exportação e de interface durante a exportação cumpridas (foto de 12 MP endireitada no i5-6500: ~0,9 s; zoom durante a exportação com 0–1 frames > 25 ms, o ruído do visualizador)
    - [x] Extra: `Ctrl+C` e o botão "Copiar" põem o resultado na área de transferência
 9. **Fase 9 — Versão 0.2.0.** Documentação e pacote.
-   - [ ] README, página de manual, atalhos (`shortcuts.blp`) e metainfo (nova release e captura do editor) atualizados
-   - [ ] `build-aux/make-deb.sh` gera o pacote 0.2.0 sem erros nem avisos do `lintian`
+   - [x] README, página de manual, atalhos (`shortcuts.blp`) e metainfo (nova release e captura do editor) atualizados
+   - [x] `build-aux/make-deb.sh` gera o pacote 0.2.0 sem erros nem avisos do `lintian` (mesmo em `--display-level ">=pedantic"`: só 3 informações e 1 nota)
 
 ### Riscos da v2
 

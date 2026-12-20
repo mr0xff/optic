@@ -1,3 +1,13 @@
+optic (0.2.0-1) unstable; urgency=medium
+
+  * New upstream release.
+  * OCR preferences: languages, text layout, accuracy and minimum
+    confidence (Ctrl+,), applied to the open image.
+  * Shortcuts window, manual page and AppStream metadata now cover the
+    editor and the missing shortcuts.
+
+ -- Cristo Muaco <workerhuman@protonmail.com>  Sun, 20 Dec 2026 17:28:45 +0100
+
 optic (0.1.0-1) unstable; urgency=medium
 
   * Initial release: GTK4/Libadwaita image viewer with OCR text selection

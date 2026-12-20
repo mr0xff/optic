@@ -1,4 +1,4 @@
-.TH OPTIC 1 "2026-12-19" "optic 0.1.0" "Comandos do utilizador"
+.TH OPTIC 1 "2026-12-20" "optic 0.2.0" "Comandos do utilizador"
 .SH NOME
 optic \- visualizador de imagens que permite selecionar e copiar o texto das fotos
 .SH SINOPSE
@@ -11,10 +11,23 @@ abre a imagem indicada e permite navegar pelas restantes imagens da mesma pasta,
 ordenadas por nome natural. No modo texto
 .RB ( Ctrl+T )
 reconhece o texto da imagem com o Tesseract e permite selecioná-lo e copiá-lo.
+O editor
+.RB ( Ctrl+E )
+recorta, roda, espelha e endireita a imagem sem alterar o original: por omissão
+grava uma cópia ao lado
+.RI ( "nome (editada).ext" )
+com os metadados preservados, e só substitui o original depois de confirmação.
 .SH ATALHOS
 .TP
 .BR "\(<-" " / " "\(->"
-Imagem anterior / seguinte.
+Imagem anterior / seguinte (também
+.BR "Page Up" " / " "Page Down" ).
+.TP
+.BR Home " / " End
+Primeira / última imagem da pasta.
+.TP
+.B Ctrl+O
+Abrir uma imagem.
 .TP
 .BR + " / " \- " / " 0 " / " 1
 Aproximar, afastar, ajustar à janela, tamanho real.
@@ -32,10 +45,20 @@ Outros formatos não são alterados. No editor, rodam só a edição.
 Abrir o editor: recortar, rodar, espelhar e endireitar. No editor,
 .B Ctrl+S
 guarda uma cópia ao lado do original,
+.B Ctrl+C
+copia o resultado para a área de transferência,
 .BR Ctrl+Z " / " Ctrl+Shift+Z
-anulam e refazem, e
+anulam e refazem,
+.BR [ " / " ]
+endireitam 0,5°, as setas movem o recorte (com
+.BR Shift ,
+redimensionam-no) e
 .B Esc
-cancela.
+cancela. Para substituir o original, escolher
+.B "Substituir original"
+no menu do botão
+.B Guardar
+(só JPEG, PNG e WebP).
 .TP
 .B Ctrl+T
 Ativar ou desativar o modo texto.
@@ -45,6 +68,12 @@ Selecionar tudo, copiar a seleção, copiar todo o texto.
 .TP
 .B Ctrl+,
 Abrir as preferências do reconhecimento de texto.
+.TP
+.B Ctrl+?
+Mostrar os atalhos de teclado.
+.TP
+.BR Ctrl+W " / " Ctrl+Q
+Fechar a janela / sair.
 .SH CONFIGURAÇÃO
 As preferências ficam no GSettings, no esquema
 .BR io.github.mr0xff.Optic ,
