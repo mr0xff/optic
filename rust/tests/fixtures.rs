@@ -98,3 +98,41 @@ fn exif_boxes_are_in_oriented_coordinates() {
     assert_eq!(first.text, "SAÍDA");
     assert!((first.x - 170.0).abs() < 30.0 && (first.y - 250.0).abs() < 40.0, "{first:?}");
 }
+
+/// Todas as combinações de tipo de texto e precisão (Preferências) cumprem o
+/// contrato: ordem de leitura, confiança mínima, caixas dentro da imagem
+/// orientada, e o aviso EXIF 6 lido por inteiro (exceto "Rápida" + "Disperso",
+/// que pode perder palavras).
+#[test]
+fn every_option_keeps_the_contract() {
+    use optic::ocr::options::{Accuracy, Layout};
+    use optic::ocr::OcrOptions;
+    if !has_tesseract() {
+        return;
+    }
+    let image = fixtures_dir().join("aviso-exif6.jpg");
+    let spec: Value = serde_json::from_str(&std::fs::read_to_string(fixtures_dir().join("aviso-exif6.json")).unwrap()).unwrap();
+    let want: Vec<String> = spec["words"].as_array().unwrap().iter().map(|w| w.as_str().unwrap().to_string()).collect();
+    let size = spec["oriented_size"].as_array().unwrap();
+    let (w, h) = (size[0].as_f64().unwrap() as f32, size[1].as_f64().unwrap() as f32);
+    for layout in Layout::ALL {
+        for accuracy in Accuracy::ALL {
+            let options = OcrOptions { layout, accuracy, min_confidence: 0.5, ..OcrOptions::default() };
+            let boxes = TesseractEngine::with_options(&options).unwrap().recognize(&image).unwrap();
+            let label = format!("{} + {}", layout.id(), accuracy.id());
+            let order: Vec<(u32, u32, u32)> = boxes.iter().map(|b| (b.block, b.line, b.word)).collect();
+            let mut sorted = order.clone();
+            sorted.sort();
+            assert_eq!(order, sorted, "{label}: ordem de leitura");
+            assert!(boxes.iter().all(|b| b.confidence >= 0.5), "{label}");
+            assert!(boxes.iter().all(|b| b.x >= 0.0 && b.x + b.w <= w && b.y >= 0.0 && b.y + b.h <= h), "{label}");
+            let got: Vec<String> = boxes.iter().map(|b| b.text.clone()).collect();
+            let min_ratio = if (layout, accuracy) == (Layout::Sparse, Accuracy::Fast) { 0.6 } else { 0.95 };
+            let r = ratio(&got, &want);
+            assert!(r >= min_ratio, "{label}: rácio {r:.3}: {got:?}");
+            if layout == Layout::Sparse {
+                assert!(boxes.iter().all(|b| b.block == 1), "{label}: um só bloco");
+            }
+        }
+    }
+}

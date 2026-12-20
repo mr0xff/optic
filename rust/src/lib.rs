@@ -5,6 +5,7 @@
 //! usam os `.ui` do GResource (data/ui/*.blp).
 //! `edit` (v2) é o modelo de edição puro: rotação, espelho, endireitar e recorte;
 //! `editor` (painel, data/ui/editor.blp) e `crop_overlay` são a sua interface.
+//! `preferences` (data/ui/preferences.blp) edita as opções do OCR no GSettings.
 
 pub mod canvas;
 pub mod crop_overlay;
@@ -16,6 +17,7 @@ pub mod folder;
 pub mod loader;
 pub mod ocr;
 pub mod ocr_overlay;
+pub mod preferences;
 pub mod rename;
 pub mod selection;
 pub mod window;

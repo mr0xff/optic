@@ -18,8 +18,9 @@ use crate::export::{self, ExportError, Rendered, Target};
 use crate::folder::{list_images, sort_natural, IMAGE_SUFFIXES};
 use crate::loader::{ImageLoader, LoadResult};
 use crate::ocr::service::OcrService;
-use crate::ocr::OcrResult;
+use crate::ocr::{OcrOptions, OcrResult};
 use crate::ocr_overlay::OcrOverlay;
+use crate::preferences::{self, OpticPreferences};
 use crate::rename;
 use crate::timing_enabled;
 
@@ -27,6 +28,9 @@ const SPINNER_DELAY: Duration = Duration::from_millis(300);
 const LOADER_CACHE_SIZE: usize = 2;
 /// Passo das setas no editor, em pixels do ecrã.
 const NUDGE_PX: f64 = 10.0;
+/// Espera depois de uma mudança nas preferências do OCR antes de reler a imagem
+/// (o deslizador da confiança muda várias vezes seguidas).
+const OCR_SETTINGS_DELAY: Duration = Duration::from_millis(400);
 
 /// O que fazer com o resultado da edição.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -97,8 +101,13 @@ mod imp {
         pub direction: Cell<isize>,
         pub spinner_source: RefCell<Option<glib::SourceId>>,
         pub loader: RefCell<Option<ImageLoader>>,
-        pub ocr_options: RefCell<(String, String)>,
+        pub settings: RefCell<Option<gio::Settings>>,
+        pub ocr_options: RefCell<OcrOptions>,
         pub ocr: RefCell<Option<OcrService>>,
+        /// Aumenta a cada serviço de OCR novo: resultados de um serviço antigo
+        /// (opções antigas) ainda no canal são ignorados.
+        pub ocr_generation: Cell<u64>,
+        pub ocr_settings_source: RefCell<Option<glib::SourceId>>,
         /// Imagem cujas caixas estão no overlay.
         pub ocr_image_id: Cell<u64>,
         /// Imagem cuja textura está no canvas.
@@ -151,13 +160,23 @@ fn set_accels(app: &adw::Application, action: &str, accels: &[&str]) {
 }
 
 impl OpticWindow {
-    pub fn new(app: &adw::Application, t0_us: i64, ocr_engine: &str, ocr_languages: &str) -> Self {
+    /// `settings`: o GSettings da aplicação; sem ele o OCR usa as opções por
+    /// omissão e as Preferências ficam desativadas.
+    pub fn new(app: &adw::Application, t0_us: i64, settings: Option<gio::Settings>) -> Self {
         let win: Self = glib::Object::builder().property("application", app).build();
         let imp = win.imp();
         imp.t0_us.set(t0_us);
         imp.index.set(-1);
         imp.direction.set(1);
-        imp.ocr_options.replace((ocr_engine.to_string(), ocr_languages.to_string()));
+        if let Some(settings) = &settings {
+            imp.ocr_options.replace(preferences::read_options(settings));
+            settings.connect_changed(None, glib::clone!(#[weak] win, move |_, key| {
+                if preferences::is_ocr_key(key) {
+                    win.on_ocr_settings_changed();
+                }
+            }));
+        }
+        imp.settings.replace(settings);
         win.setup(app);
         win
     }
@@ -272,6 +291,7 @@ impl OpticWindow {
                 }
             })),
             simple("edit", Box::new(|w| w.open_editor())),
+            simple("preferences", Box::new(|w| w.show_preferences())),
             simple("rename", Box::new(|w| w.start_rename())),
             simple("edit-copy", Box::new(|w| w.export_edit(ExportKind::Clipboard))),
             simple("edit-save-copy", Box::new(|w| w.export_edit(ExportKind::SaveCopy))),
@@ -302,6 +322,8 @@ impl OpticWindow {
         ]);
 
         set_accels(app, "win.open", &["<primary>o"]);
+        set_accels(app, "win.preferences", &["<primary>comma"]);
+        self.action("preferences").set_enabled(self.imp().settings.borrow().is_some());
         set_accels(app, "win.close", &["<primary>w"]);
         set_accels(app, "win.previous", &["Left", "Page_Up"]);
         set_accels(app, "win.next", &["Right", "Page_Down"]);
@@ -595,16 +617,57 @@ impl OpticWindow {
         if imp.ocr.borrow().is_some() {
             return;
         }
-        let (engine, languages) = imp.ocr_options.borrow().clone();
-        let (service, receiver) = OcrService::new(&engine, &languages, None);
+        let (service, receiver) = OcrService::new(imp.ocr_options.borrow().clone(), None);
         imp.ocr.replace(Some(service));
+        let generation = imp.ocr_generation.get() + 1;
+        imp.ocr_generation.set(generation);
         let weak = self.downgrade();
         glib::spawn_future_local(async move {
             while let Ok(result) = receiver.recv().await {
                 let Some(win) = weak.upgrade() else { break };
+                if win.imp().ocr_generation.get() != generation {
+                    break; // as opções mudaram: este serviço já foi largado
+                }
                 win.on_ocr_result(result);
             }
         });
+    }
+
+    fn show_preferences(&self) {
+        let Some(settings) = self.imp().settings.borrow().clone() else { return };
+        OpticPreferences::new(&settings).present(Some(self));
+    }
+
+    /// As opções do OCR mudaram no GSettings (Preferências ou `gsettings`):
+    /// espera um pouco e aplica-as.
+    fn on_ocr_settings_changed(&self) {
+        let imp = self.imp();
+        if let Some(source) = imp.ocr_settings_source.take() {
+            source.remove();
+        }
+        let source = glib::timeout_add_local_once(OCR_SETTINGS_DELAY, glib::clone!(#[weak(rename_to = win)] self, move || {
+            win.imp().ocr_settings_source.take();
+            win.apply_ocr_settings();
+        }));
+        imp.ocr_settings_source.replace(Some(source));
+    }
+
+    /// Larga o serviço de OCR (interrompe o que está a correr) e, com o modo
+    /// texto ligado, relê a imagem aberta com as opções novas.
+    fn apply_ocr_settings(&self) {
+        let imp = self.imp();
+        let Some(settings) = imp.settings.borrow().clone() else { return };
+        let options = preferences::read_options(&settings);
+        if *imp.ocr_options.borrow() == options {
+            return;
+        }
+        if timing_enabled() {
+            eprintln!("optic: opções do OCR: {options:?}");
+        }
+        imp.ocr_options.replace(options);
+        imp.ocr_generation.set(imp.ocr_generation.get() + 1);
+        drop(imp.ocr.take());
+        self.forget_ocr();
     }
 
     fn on_text_mode(&self, enabled: bool) {

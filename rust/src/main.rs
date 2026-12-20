@@ -60,9 +60,7 @@ fn main() -> glib::ExitCode {
     }
 
     optic::mark("recursos registados");
-    let (engine, languages) = load_settings(&datadir)
-        .map(|s| (s.string("ocr-engine").to_string(), s.string("ocr-languages").to_string()))
-        .unwrap_or_else(|| ("tesseract".into(), "por+eng".into()));
+    let settings = load_settings(&datadir);
 
     let app = adw::Application::builder()
         .application_id(APP_ID)
@@ -72,7 +70,7 @@ fn main() -> glib::ExitCode {
     let get_window = move |app: &adw::Application| -> OpticWindow {
         app.active_window()
             .and_downcast::<OpticWindow>()
-            .unwrap_or_else(|| OpticWindow::new(app, t0_us, &engine, &languages))
+            .unwrap_or_else(|| OpticWindow::new(app, t0_us, settings.clone()))
     };
     app.connect_startup(|_| optic::mark("startup (GTK + Adwaita iniciados)"));
     let gw = get_window.clone();

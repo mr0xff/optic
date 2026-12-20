@@ -1,0 +1,72 @@
+using Gtk 4.0;
+using Adw 1;
+
+// Preferências do OCR (GSettings io.github.mr0xff.Optic, chaves ocr-*).
+// As linhas dos idiomas são criadas em preferences.rs a partir de `tesseract --list-langs`.
+template $OpticPreferences: Adw.PreferencesDialog {
+  title: _("Preferências");
+  search-enabled: false;
+
+  Adw.PreferencesPage {
+    title: _("Reconhecimento de texto");
+    icon-name: "edit-find-symbolic";
+
+    Adw.PreferencesGroup {
+      title: _("Leitura");
+      description: _("As alterações aplicam-se logo à imagem aberta.");
+
+      Adw.ActionRow engine_row {
+        title: _("Motor");
+        subtitle: "Tesseract";
+      }
+
+      Adw.ComboRow layout_row {
+        title: _("Tipo de texto");
+
+        model: StringList {
+          strings [
+            _("Automático"),
+            _("Bloco único"),
+            _("Texto disperso"),
+          ]
+        };
+      }
+
+      Adw.ComboRow accuracy_row {
+        title: _("Precisão");
+
+        model: StringList {
+          strings [
+            _("Rápida"),
+            _("Equilibrada"),
+            _("Minuciosa"),
+          ]
+        };
+      }
+
+      Adw.SpinRow confidence_row {
+        title: _("Confiança mínima (%)");
+        subtitle: _("Palavras com menos confiança são ignoradas");
+        numeric: true;
+
+        adjustment: Adjustment {
+          lower: 20;
+          upper: 80;
+          step-increment: 5;
+          page-increment: 10;
+        };
+      }
+    }
+
+    Adw.PreferencesGroup languages_group {
+      title: _("Idiomas");
+      description: _("Ative os idiomas das imagens que costuma ler. Cada idioma a mais torna o reconhecimento mais lento.");
+    }
+
+    Adw.PreferencesGroup {
+      Adw.ButtonRow reset_row {
+        title: _("Repor predefinições");
+      }
+    }
+  }
+}
