@@ -137,7 +137,7 @@ Cada fase só fecha quando todos os critérios de conclusão passam; a seguinte 
    - [x] `optic foto.jpg` mostra a imagem com a orientação EXIF correta
    - [x] Zoom por roda + Ctrl, pinça no touchpad, teclas `+`/`-`/`0`; arrasto quando a imagem excede a janela
    - [x] Setas e deslizar mudam para a imagem anterior/seguinte, ordenadas por nome natural
-   - [x] Tempo até ao primeiro frame medido e registado no README
+   - [x] Tempo até ao primeiro frame medido e registado em `docs/medicoes.md`
 2. **Fase 2 — Deteção e desenho (Python).** OCR em segundo plano e caixas desenhadas por cima da imagem.
    - [x] Botão e atalho (`Ctrl+T`) ativam o modo texto; o OCR só é carregado nesse momento ou após o primeiro frame
    - [x] Caixas alinhadas com o texto em qualquer nível de zoom e tamanho de janela
@@ -153,7 +153,7 @@ Cada fase só fecha quando todos os critérios de conclusão passam; a seguinte 
 4. **Fase 4 — Migração para Rust.** Projeto Cargo com `gtk4` e `libadwaita` a usar os mesmos `.ui`, portado módulo a módulo: `ocr` → `canvas` → `ocr_overlay` → `window`.
    - [x] Os mesmos testes de fixtures passam no motor Rust
    - [ ] Paridade funcional com a versão Python (lista de verificação das Fases 1–3)
-   - [ ] Primeiro frame ≤ 150 ms medido em hardware de referência (i5-6500/HD 530: ~230 ms; uma janela Adwaita vazia já demora ~195 ms, ver README)
+   - [ ] Primeiro frame ≤ 150 ms medido em hardware de referência (i5-6500/HD 530: ~230 ms; uma janela Adwaita vazia já demora ~195 ms, ver `docs/medicoes.md`)
 5. **Fase 5 — Empacotamento Debian.** Pacote `.deb` instalável e Optic disponível como app predefinida para imagens.
    - [x] `dpkg-buildpackage` gera o pacote sem avisos do `lintian` de severidade erro (`build-aux/make-deb.sh`)
    - [x] `.desktop` declara `image/jpeg`, `image/png`, `image/webp`, `image/gif`, `image/tiff`, `image/bmp`
