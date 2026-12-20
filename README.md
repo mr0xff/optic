@@ -1,9 +1,8 @@
 # Optic
 
-Visualizador de imagens GTK4/Libadwaita para Debian que abre fotos instantaneamente e
-permite selecionar e copiar o texto contido nelas, escrito em Rust (gtk4-rs). O guia completo
-de desenvolvimento está em [CLAUDE.md](CLAUDE.md). O protótipo em Python (PyGObject) das Fases 1–3
-foi removido; está na tag `prototipo-python`.
+Visualizador de imagens GTK4/Libadwaita para Debian que abre fotos instantaneamente e permite
+selecionar e copiar o texto contido nelas. Escrito em Rust (gtk4-rs); o reconhecimento de texto é
+local, com o Tesseract, e as imagens nunca saem do computador.
 
 ![O Optic a mostrar a foto de um menu de café](data/screenshots/visualizador.png)
 
@@ -28,68 +27,54 @@ num JPEG muda só a orientação EXIF, sem perder qualidade.
 
 ![Editor: a foto de um pôr do sol endireitada 4° e recortada em 16:9](data/screenshots/editor.png)
 
-## Compilar e executar (Debian 13)
+## Instalar
 
-Instalar as dependências listadas em CLAUDE.md → *Ambiente de desenvolvimento no Debian*, e depois:
+### Pacote `.deb` (Debian 13)
+
+O pacote é para o Debian 13 (trixie) em `amd64`, que traz o GTK 4.18 e a Libadwaita 1.7 de que o
+Optic precisa. Cada versão está na página [Releases](https://github.com/mr0xff/optic/releases/latest),
+com o `SHA256SUMS` para verificar o ficheiro descarregado:
 
 ```bash
-meson setup build --buildtype=release --prefix="$PWD/_install"
-meson install -C build
-meson test -C build               # `cargo test` (inclui tests/fixtures) e validação de .desktop, metainfo e GSettings
-OPTIC_DEBUG_TIMING=1 _install/bin/optic foto.jpg
+wget https://github.com/mr0xff/optic/releases/download/v0.1.0/optic_0.1.0-1_amd64.deb \
+     https://github.com/mr0xff/optic/releases/download/v0.1.0/SHA256SUMS
+sha256sum --check --ignore-missing SHA256SUMS
+sudo apt install ./optic_0.1.0-1_amd64.deb
 ```
 
-Os resultados do OCR ficam em cache em `~/.cache/optic/ocr/` (chave: caminho, mtime, tamanho, motor e idiomas).
-
-Para verificar a interface sem rato nem ecrã à frente, `rust/examples/harness.rs` arranca a janela dentro
-do processo e executa ações (capturas, zoom, seleção, área de transferência e, na v2, edições como
-`edit:cw;edit:s12;edit:whole`); ver o comentário no topo. `build-aux/capturas.sh` usa-o para
-regenerar as capturas de `data/screenshots/` a partir de imagens de demonstração geradas.
-
-## Pacote Debian
-
-O pacote compila sem rede a partir do tarball de `meson dist`, que inclui
-as crates em `rust/vendor` (`build-aux/dist-vendor.sh`). Requer `debhelper devscripts lintian` além
-das dependências de compilação.
+O `apt` instala também o Tesseract com os idiomas português e inglês. O Optic fica no menu de
+aplicações e no "Abrir com" do gestor de ficheiros. Para o tornar o visualizador predefinido de
+imagens, escolha-o em *Definições → Aplicações predefinidas* ou corra:
 
 ```bash
-build-aux/make-deb.sh            # parte do último commit; resultado em _deb/
-sudo apt install ./_deb/optic_0.1.0-1_amd64.deb
 xdg-mime default io.github.mr0xff.Optic.desktop image/jpeg image/png image/webp image/gif image/tiff image/bmp
 ```
 
-O script corre `dpkg-buildpackage -us -uc` sobre o tarball e falha se o `lintian` encontrar erros.
+**Outros idiomas no modo texto.** O texto é reconhecido em português e inglês. Para acrescentar,
+por exemplo, espanhol, instale o idioma do Tesseract e junte-o à lista (abra o Optic de novo depois):
 
-## Integração contínua e versões
+```bash
+sudo apt install tesseract-ocr-spa
+gsettings set io.github.mr0xff.Optic ocr-languages 'por+eng+spa'
+```
 
-Os workflows do GitHub Actions correm num contentor Debian 13, com as mesmas versões de GTK e
-Libadwaita do ambiente de desenvolvimento:
+Para desinstalar: `sudo apt remove optic`.
 
-- **CI** (`.github/workflows/ci.yml`): em cada push na `main` e em cada pull request, compila e corre
-  `meson test` (testes unitários, fixtures de OCR e validação do `.desktop`, da metainfo e do GSettings).
-- **Release** (`.github/workflows/release.yml`): quando se publica uma release no GitHub, gera o pacote
-  com `build-aux/make-deb.sh` e anexa-lhe o `.deb`, o tarball das fontes (com as crates), o `.dsc`, o
-  `.debian.tar.xz` e o `SHA256SUMS`. Nos pull requests que mexem no empacotamento só gera os ficheiros,
-  como verificação, e deixa-os nos artefactos da execução.
+### A partir do código-fonte
 
-Para publicar uma versão:
+Instalar as dependências de compilação (todas dos repositórios do Debian 13) e compilar com o Meson:
 
-1. Atualizar a versão em `meson.build` e `rust/Cargo.toml`, acrescentar uma entrada em
-   `debian/changelog` (`dch -v X.Y.Z-1`) e um `<release>` na metainfo; integrar na `main`.
-2. No GitHub, *Releases → Draft a new release*, criar a tag `vX.Y.Z` sobre a `main` e publicar.
-   O workflow falha se a tag não corresponder às versões de `meson.build`, `rust/Cargo.toml` e
-   `debian/changelog`.
+```bash
+sudo apt install cargo rustc libgtk-4-dev libadwaita-1-dev libgexiv2-dev \
+  blueprint-compiler meson ninja-build tesseract-ocr tesseract-ocr-por tesseract-ocr-eng \
+  desktop-file-utils appstream gettext
+git clone https://github.com/mr0xff/optic.git && cd optic
+meson setup build --buildtype=release
+meson compile -C build
+sudo meson install -C build      # em /usr/local
+```
 
-## Estrutura
-
-| Pasta | Conteúdo |
-| --- | --- |
-| `data/` | Blueprint, GResource, `.desktop`, metainfo, GSettings, ícone e página de manual |
-| `rust/` | Código da aplicação (Cargo), testes unitários, `tests/fixtures.rs` e `examples/harness.rs` |
-| `tests/fixtures/` | Imagens com texto conhecido e resultados esperados do OCR |
-| `build-aux/` | Scripts de `meson dist` (crates vendorizadas) e de geração do `.deb` |
-| `debian/` | Empacotamento (Fase 5) |
-| `.github/workflows/` | CI (testes) e geração dos artefactos de cada release |
+Também se pode gerar o `.deb` localmente com `build-aux/make-deb.sh` (ver [Desenvolvimento](#desenvolvimento)).
 
 ## Utilização
 
@@ -108,49 +93,53 @@ Para publicar uma versão:
 | Selecionar texto (modo texto) | `Ctrl+A` tudo; `Esc` limpa | Arrastar sobre as palavras; duplo clique = palavra, triplo = linha; `Shift`+clique estende |
 | Copiar texto | `Ctrl+C` seleção; `Ctrl+Shift+C` tudo | Botão direito (ou toque longo): Copiar, Copiar tudo, Selecionar tudo |
 
-## Medições
+Os resultados do OCR ficam em cache em `~/.cache/optic/ocr/`; uma imagem já lida mostra o texto de imediato.
 
-Medidas com `OPTIC_DEBUG_TIMING=1 _install/bin/optic foto.jpg` (média de 5 arranques, cache de disco quente).
-A foto é um JPEG de 4000×3000 (12 MP) gerado para teste. RSS lido em `/proc/<pid>/status`
-com uma imagem aberta e a seguinte já pré-carregada.
+## Desenvolvimento
 
-### Protótipo Python (histórico, tag `prototipo-python`)
+O guia do projeto (metas, arquitetura, regras e roadmap) está em [CLAUDE.md](CLAUDE.md); as medições
+de desempenho em [docs/medicoes.md](docs/medicoes.md). O protótipo em Python das Fases 1–3 está na tag
+`prototipo-python`.
 
-| Meta | Alvo Python | Resultado | Hardware | Data |
-| --- | --- | --- | --- | --- |
-| Primeiro frame visível | ≤ 400 ms | ~355 ms | Intel i5-6500, HD Graphics 530, 16 GB, Debian 13 | 2026-12-19 |
-| Mudar para a imagem seguinte (12 MP) | ≤ 250 ms | 45–70 ms (com pré-carregamento) | idem | 2026-12-19 |
-| Memória com uma foto de 12 MP aberta | ≤ 250 MB | ~223 MB (pico 254 MB) | idem | 2026-12-19 |
-| OCR de uma página A4 a 300 dpi | ≤ 3 s | ~0,94 s (Tesseract 5.5, `por+eng`, 3 threads) | idem | 2026-12-19 |
-| Frames perdidos ao fazer zoom durante o OCR | 0 | 0 (180 frames a 16,7 ms; o único de 33 ms também ocorre sem OCR) | idem | 2026-12-19 |
+Para trabalhar no código, instalar num prefixo local e correr os testes:
 
-Repartição do primeiro frame: ~205 ms até a janela começar a ser criada (interpretador, PyGObject,
-GTK ~105 ms, `Adw.init` ~70 ms), ~60 ms até ao `map` (inicialização do renderer), ~45 ms de
-decodificação em paralelo e ~60 ms para o primeiro frame da janela.
-O peso do arranque do Python confirma que os 150 ms só são realistas na Fase 4 (Rust).
+```bash
+meson setup build --buildtype=release --prefix="$PWD/_install"
+meson install -C build
+meson test -C build               # testes unitários, fixtures de OCR e validação de .desktop, metainfo e GSettings
+OPTIC_DEBUG_TIMING=1 _install/bin/optic foto.jpg   # escreve os tempos de arranque, navegação e OCR
+```
 
-### Rust (Fase 4)
+`rust/examples/harness.rs` arranca a janela dentro do processo e executa ações sem rato nem ecrã
+(capturas, zoom, seleção, edição; ver o comentário no topo). `build-aux/capturas.sh` usa-o para
+regenerar as capturas de `data/screenshots/`.
 
-Mesmo método, binário compilado em `release`.
+**Pacote Debian.** `build-aux/make-deb.sh` gera o `.deb` em `_deb/` a partir do último commit: o
+tarball de `meson dist` inclui as crates em `rust/vendor`, para o pacote compilar sem rede, e o
+`lintian` faz o script falhar se encontrar erros. Requer `debhelper devscripts lintian`.
 
-| Meta | Alvo Rust | Resultado | Hardware | Data |
-| --- | --- | --- | --- | --- |
-| Primeiro frame visível | ≤ 150 ms | ~230 ms (**falha**; ver abaixo) | Intel i5-6500, HD Graphics 530, 16 GB, Debian 13 | 2026-12-19 |
-| Mudar para a imagem seguinte (12 MP) | ≤ 100 ms | 45–70 ms (com pré-carregamento) | idem | 2026-12-19 |
-| Memória com uma foto de 12 MP aberta | ≤ 120 MB | ~200 MB (**falha**; ~165 MB sem a seguinte pré-carregada) | idem | 2026-12-19 |
-| OCR de uma página A4 a 300 dpi | ≤ 2 s | ~0,94 s (o mesmo binário `tesseract`) | idem | 2026-12-19 |
-| Frames perdidos ao fazer zoom durante o OCR | 0 | 0 (179–180 frames a 16,7 ms; o frame ocasional de 33 ms também ocorre sem OCR) | idem | 2026-12-19 |
+**CI e versões.** Os workflows do GitHub Actions correm num contentor Debian 13. O `ci.yml` compila e
+corre o `meson test` em cada push na `main` e em cada pull request. O `release.yml` corre quando se
+publica uma release no GitHub e anexa-lhe o `.deb`, o tarball das fontes, o `.dsc`, o
+`.debian.tar.xz` e o `SHA256SUMS`. Nos pull requests que mexem no empacotamento só gera os ficheiros,
+como verificação. Para publicar uma versão:
 
-Repartição do primeiro frame (`OPTIC_DEBUG_TIMING=1` escreve as fases): ~85 ms até ao `startup`
-(`gtk::init` ~20 ms, tema de ícones ~18 ms, `adw::init` ~45 ms, quase todo a carregar o CSS da
-Adwaita; o portal de definições não pesa), ~12 ms a criar a janela a partir do `.ui`, ~60 ms até ao
-`map` (renderer) e ~65 ms para o primeiro frame. A decodificação (~27 ms) corre em paralelo e não
-está no caminho crítico: com uma imagem de 600×900 o primeiro frame demora o mesmo.
+1. Atualizar a versão em `meson.build` e `rust/Cargo.toml`, acrescentar uma entrada em
+   `debian/changelog` (`dch -v X.Y.Z-1`), um `<release>` na metainfo e a versão dos comandos de
+   [Instalar](#instalar); integrar na `main`.
+2. No GitHub, *Releases → Draft a new release*, criar a tag `vX.Y.Z` sobre a `main` e publicar.
+   O workflow falha se a tag não corresponder às versões de `meson.build`, `rust/Cargo.toml` e
+   `debian/changelog`.
 
-**Limite do hardware de referência:** uma janela Adwaita vazia, só com `HeaderBar`, demora ~195 ms
-até ao primeiro frame e ocupa ~123 MB de RSS nesta máquina (bibliotecas e driver Mesa partilhados;
-só ~32 MB anónimos). As metas de 150 ms e 120 MB estão abaixo desse mínimo: o Optic acrescenta
-~35 ms e, na memória, a textura de 12 MP (~40 MB) mais a imagem seguinte pré-carregada (~36 MB).
+| Pasta | Conteúdo |
+| --- | --- |
+| `data/` | Blueprint, GResource, `.desktop`, metainfo, GSettings, ícone, página de manual e capturas |
+| `rust/` | Código da aplicação (Cargo), testes (`tests/`) e `examples/harness.rs` |
+| `tests/fixtures/` | Imagens com texto conhecido e resultados esperados do OCR |
+| `build-aux/` | Crates no tarball de `meson dist`, geração do `.deb` e das capturas |
+| `debian/` | Empacotamento Debian |
+| `docs/` | Medições e planos (Flatpak e KDE Plasma) |
+| `.github/workflows/` | CI (testes) e artefactos de cada release |
 
 ## Autor
 

@@ -127,7 +127,7 @@ Branch `feat/flatpak`.
 - [ ] Tesseract com `por` e `eng` dentro da app; `rust/tests/fixtures.rs` passa no sandbox
 - [ ] Navegação na pasta, renomear, "Guardar cópia", "Substituir original" e copiar para a área de transferência funcionam em `home` e num disco externo em `/run/media`
 - [ ] Mensagem de "Tesseract em falta" adequada ao Flatpak
-- [ ] Primeiro frame e memória medidos e registados no README ao lado dos números do `.deb`
+- [ ] Primeiro frame e memória medidos e registados em `docs/medicoes.md` ao lado dos números do `.deb`
 - [ ] `flatpak-builder-lint` sem erros no manifesto e no repositório
 
 ### Fase F2 — Publicação no Flathub
